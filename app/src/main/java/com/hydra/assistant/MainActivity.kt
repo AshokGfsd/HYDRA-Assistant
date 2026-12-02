@@ -1,6 +1,9 @@
 package com.hydra.assistant
 
 import android.Manifest
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -45,15 +48,15 @@ class MainActivity : ComponentActivity() {
         val state by State.flow.collectAsState()
         val scope = rememberCoroutineScope()
         var shizuku by remember { mutableStateOf(false) }
-        var access by remember { mutableStateOf(false) }
+        var adminActive by remember { mutableStateOf(false) }
         var entry by remember { mutableStateOf("Hey Assistant, activate code B and C") }
         var manualBusy by remember { mutableStateOf(false) }
         val prefs = remember { getSharedPreferences("hydra", 0) }
         var lockedData by remember { mutableStateOf(prefs.getBoolean("locked_data", false)) }
-        LaunchedEffect(Unit) { while (true) { shizuku = ShizukuControls.granted(); access = ControlsAccessibility.instance != null; delay(750) } }
+        LaunchedEffect(Unit) { while (true) { shizuku = ShizukuControls.granted(); adminActive = DeviceControls.adminActive(this@MainActivity); delay(750) } }
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().background(Color(0xFF10131B)).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("HYDRA / 01", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                Text("HYDRA / 02", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                 Text("Your voice.\nYour device.", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                 Text("OFFLINE PERSONAL ASSISTANT", style = MaterialTheme.typography.labelMedium)
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
@@ -67,15 +70,27 @@ class MainActivity : ComponentActivity() {
                 }
                 Text("01  /  Permissions", style = MaterialTheme.typography.titleMedium)
                 Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Accessibility · ${if (access) "Connected" else "Not enabled"}")
-                    OutlinedButton(onClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }, modifier = Modifier.fillMaxWidth()) { Text("Configure device controls") }
+                    Text("Screen lock admin · ${if (adminActive) "Enabled" else "Not enabled"}")
+                    OutlinedButton(onClick = {
+                        if (adminActive) {
+                            runCatching { getSystemService(DevicePolicyManager::class.java)?.removeActiveAdmin(ComponentName(this@MainActivity, HydraDeviceAdmin::class.java)) }.onFailure { State.status("Could not disable screen lock admin") }
+                        } else {
+                            runCatching { startActivity(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, ComponentName(this@MainActivity, HydraDeviceAdmin::class.java)).putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "HYDRA requests only the ability to lock your screen for Code A.")) }.onFailure { State.status("Device admin unavailable") }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(if (adminActive) "Disable screen lock admin" else "Enable screen lock admin") }
+                    Text("Only screen lock policy is requested. Disable admin here before uninstalling.")
+                    OutlinedButton(onClick = {
+                        try { startActivity(Intent("android.settings.TETHER_SETTINGS")) }
+                        catch (e: ActivityNotFoundException) { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Open hotspot settings") }
+                    Text("Code C requests a manual hotspot change; HYDRA cannot toggle it directly.", style = MaterialTheme.typography.bodySmall)
                     Text("Shizuku · ${if (shizuku) "Authorized" else "Not authorized"}")
                     OutlinedButton(onClick = { if (ShizukuControls.available()) ShizukuControls.request() else State.status("Install/start Shizuku using wireless debugging, then retry") }, modifier = Modifier.fillMaxWidth()) { Text("Grant Shizuku access") }
                     Row(verticalAlignment = Alignment.CenterVertically) { Text("Allow Code B while locked (any voice)", modifier = Modifier.weight(1f)); Switch(checked = lockedData, onCheckedChange = { lockedData = it; prefs.edit().putBoolean("locked_data", it).apply() }) }
                     Text("Voice is not authentication. Keep locked-screen data control off unless you accept that anyone nearby can trigger it.", style = MaterialTheme.typography.bodySmall)
                 } }
                 Text("02  /  Command library", style = MaterialTheme.typography.titleMedium)
-                listOf("A" to "Lock screen", "B" to "Mobile data · ON / OFF", "C" to "Hotspot · ON / OFF").forEach { (code, desc) ->
+                listOf("A" to "Lock screen", "B" to "Mobile data · ON / OFF", "C" to "Hotspot · manual confirmation").forEach { (code, desc) ->
                     Card(Modifier.fillMaxWidth()) { Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) { Text("CODE $code", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold); Spacer(Modifier.width(16.dp)); Text(desc) } }
                 }
                 Text("03  /  Manual test", style = MaterialTheme.typography.titleMedium)

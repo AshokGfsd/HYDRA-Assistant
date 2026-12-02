@@ -1,3 +1,10 @@
-# HYDRA-Assistant
+# HYDRA Assistant v0.2
 
-Native Kotlin Android voice assistant. Android 11+; offline English speech model bundled by CI. Say `Hey Assistant, activate code A` to lock the phone, `code B` for mobile data, or `code C` for hotspot. Grant microphone and accessibility permissions, and start Shizuku for mobile data. Hotspot support is experimental and requires device testing. Voice commands are not speaker-authenticated. Open Actions > Build HYDRA APK > latest successful run > HYDRA-APK, download and extract the ZIP, then install the APK. Debug build; not yet verified on physical hardware.
+Native Kotlin Android 11+ assistant with bundled offline English Vosk speech recognition. No accessibility service or screen-content access.
+
+- Code A: lock via explicitly enabled Android Device Admin (force-lock only). Disable admin in HYDRA before uninstalling.
+- Code B: mobile data via user-authorized Shizuku; locked-screen use disabled by default.
+- Code C: posts a manual hotspot request; open HYDRA and tap Open hotspot settings, then toggle in system UI. No automatic hotspot toggle.
+- Start listening with microphone permission; foreground notification includes a stop action. Voice is not authentication.
+
+Download the latest successful workflow artifact HYDRA-APK-v0.2 from Actions, extract, and install the debug APK. Keep Play Protect enabled. If installation is blocked, do not override the warning; report it. Device functionality and installation are not yet verified. CI debug signing is not production signing; a persistent, securely managed release key is required for reliable upgrades.
