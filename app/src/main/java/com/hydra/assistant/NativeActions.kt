@@ -2,6 +2,7 @@ package com.hydra.assistant
 import android.Manifest
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
@@ -11,6 +12,7 @@ object NativeActions {
     fun run(context: Context, action: String): String {
         return try {
             if (context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) return "Unlock your phone first."
+            if (action.startsWith("app:")) return AppLauncher.open(context, action.removePrefix("app:"))
             when (action) {
                 "torch_on", "torch_off" -> {
                     if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return "Allow flashlight permission in HYDRA settings."

@@ -26,6 +26,7 @@ class HydraGlassOverlay(
     private val aqua = 0xFF7DEBFF.toInt()
     private val muted = 0xFF9EBCCB.toInt()
     private val edge = AuroraEdge(ctx)
+    private val panelGlow = PanelGlow()
     private val core = ResonanceView(ctx)
     private val panel = LinearLayout(ctx)
     private val label = text("HYDRA", 11f, aqua, true)
@@ -63,8 +64,9 @@ class HydraGlassOverlay(
         addView(edge,FrameLayout.LayoutParams(-1,-1))
         val body=FrameLayout(ctx).apply{
             background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0xE0132935.toInt(),0xE809141F.toInt(),0xEC102332.toInt())).apply{
-                cornerRadius=dp(32).toFloat();setStroke(dp(1),0x668EDCF5)
+                cornerRadius=dp(32).toFloat()
             }
+            foreground=panelGlow
             elevation=dp(16).toFloat();isClickable=true
         }
         addView(body,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM).apply{setMargins(dp(14),dp(10),dp(14),dp(22))})
@@ -111,7 +113,7 @@ class HydraGlassOverlay(
         line(inputRow,top=6)
     }
     fun active(value:Boolean){
-        shown=value;edge.active=value;core.active=value
+        shown=value;edge.active=value;core.active=value;panelGlow.setActive(value)
         if(value){panel.alpha=0f;panel.translationY=dp(12).toFloat();panel.animate().alpha(1f).translationY(0f).setDuration(190).start()}
         else{panel.animate().cancel();inputRow.visibility=View.GONE;input.text.clear()}
     }
@@ -128,17 +130,19 @@ class HydraGlassOverlay(
         detail.text=when(phase){
             HydraPhase.LISTENING->state.liveText.ifBlank{"Go ahead, I’m listening"}
             HydraPhase.THINKING,HydraPhase.PROCESSING->state.heard.take(160)
-            else->state.sessionError.ifBlank{if(state.pendingAction.isNotBlank())state.pendingAction else ""}
+            else->state.sessionError.ifBlank{state.pendingAction.ifBlank{state.heard.takeIf{it.isNotBlank()}?.let{"Heard: $it"} ?: ""}}
         }
         detail.visibility=if(detail.text.isNullOrBlank())View.GONE else View.VISIBLE
         confirmRow.visibility=if(state.pendingAction.isNotBlank()&&phase==HydraPhase.IDLE)View.VISIBLE else View.GONE
         networkKind=state.settingsRequest
         network.visibility=if(networkKind.isNotBlank()&&phase==HydraPhase.IDLE)View.VISIBLE else View.GONE
         mic.text=if(phase==HydraPhase.LISTENING)"Live" else "Speak"
-        mic.isEnabled=phase==HydraPhase.IDLE||phase==HydraPhase.LISTENING
+        mic.isEnabled=phase==HydraPhase.IDLE||phase==HydraPhase.LISTENING||phase==HydraPhase.SPEAKING
+        mic.text=if(phase==HydraPhase.SPEAKING)"Interrupt" else mic.text
         if(lastPhase!=phase){lastPhase=phase;headline.animate().cancel();headline.alpha=.65f;headline.animate().alpha(1f).setDuration(150).start()}
         core.update(phase,state.micLevel,state.bands)
         edge.update(phase,state.micLevel)
+        panelGlow.update(phase,state.micLevel)
     }
 }
 private fun tint(phase:HydraPhase):Int=when(phase){
@@ -159,16 +163,56 @@ private class AuroraEdge(ctx:Context):View(ctx){
     override fun onDraw(c:Canvas){
         val w=width.toFloat();val h=height.toFloat();if(!active||w<=0||h<=0)return
         val audio=phase==HydraPhase.LISTENING||phase==HydraPhase.SPEAKING
-        val color=tint(phase);val opacity=if(audio)(85+85*level).toInt()else if(phase==HydraPhase.IDLE)45 else 105
-        val a=alpha(color,opacity);val z=Color.TRANSPARENT;val band=max(12f,w*.075f)
+        val color=tint(phase);val opacity=if(audio)(150+100*level).toInt()else if(phase==HydraPhase.IDLE)95 else 180
+        val a=alpha(color,opacity);val z=Color.TRANSPARENT;val band=max(18f,w*.095f)
         p.style=Paint.Style.FILL
         p.shader=LinearGradient(0f,0f,band,0f,a,z,Shader.TileMode.CLAMP);c.drawRect(0f,0f,band,h,p)
         p.shader=LinearGradient(w,0f,w-band,0f,a,z,Shader.TileMode.CLAMP);c.drawRect(w-band,0f,w,h,p)
         p.shader=LinearGradient(0f,0f,0f,band,a,z,Shader.TileMode.CLAMP);c.drawRect(0f,0f,w,band,p)
         p.shader=LinearGradient(0f,h,0f,h-band*1.6f,a,z,Shader.TileMode.CLAMP);c.drawRect(0f,h-band*1.6f,w,h,p)
-        p.shader=null;p.style=Paint.Style.STROKE;p.strokeWidth=max(1f,w*.002f);p.color=alpha(color,opacity+30)
-        rect.set(p.strokeWidth,p.strokeWidth,w-p.strokeWidth,h-p.strokeWidth);c.drawRoundRect(rect,w*.04f,w*.04f,p)
+        p.shader=null;p.style=Paint.Style.STROKE
+        val widthBase=max(2f,w*.005f)
+        rect.set(widthBase,widthBase,w-widthBase,h-widthBase)
+        val radius=w*.04f
+        for(i in 4 downTo 1){p.strokeWidth=widthBase*(i+1);p.color=alpha(color,if(i==1)115 else 18);c.drawRoundRect(rect,radius,radius,p)}
+        p.strokeWidth=widthBase;p.color=alpha(color,opacity+35);c.drawRoundRect(rect,radius,radius,p)
+        if(active&&phase!=HydraPhase.IDLE&&isShown)postInvalidateDelayed(50L)
     }
+}
+
+/** Layered, state-aware animated neon border drawn inside the glass panel. */
+private class PanelGlow: android.graphics.drawable.Drawable(){
+    private val p=Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rect=RectF()
+    private var phase=HydraPhase.IDLE
+    private var level=0f
+    private var active=false
+    private val frame=Runnable{invalidateSelf()}
+    fun setActive(value:Boolean){active=value;unscheduleSelf(frame);invalidateSelf()}
+    fun update(next:HydraPhase,mic:Float){
+        phase=next;level=mic.coerceIn(0f,1f);invalidateSelf()
+    }
+    override fun draw(c:Canvas){
+        if(!active||bounds.width()<=0||bounds.height()<=0)return
+        val w=bounds.width().toFloat();val h=bounds.height().toFloat()
+        val base=tint(phase)
+        val intensity=if(phase==HydraPhase.LISTENING||phase==HydraPhase.SPEAKING) .5f+level*.5f else .72f
+        val thick=max(1.5f,w*.0045f)
+        val radius=min(w,h)*.10f
+        rect.set(bounds.left+thick*2,bounds.top+thick*2,bounds.right-thick*2,bounds.bottom-thick*2)
+        p.style=Paint.Style.STROKE;p.shader=null
+        for(i in 5 downTo 1){p.strokeWidth=thick*(i*1.6f);p.color=alpha(base,(intensity*(10+12*(6-i))).toInt());c.drawRoundRect(rect,radius,radius,p)}
+        val color2=0xFF83F7FF.toInt()
+        val shader=SweepGradient(rect.centerX(),rect.centerY(),intArrayOf(alpha(base,210),alpha(color2,255),alpha(base,115),alpha(color2,245),alpha(base,210)),null)
+        val rotation=if(phase==HydraPhase.IDLE)0f else (SystemClock.uptimeMillis()%3400L)/3400f*360f
+        shader.setLocalMatrix(Matrix().apply{setRotate(rotation,rect.centerX(),rect.centerY())})
+        p.shader=shader;p.strokeWidth=thick;c.drawRoundRect(rect,radius,radius,p);p.shader=null
+        unscheduleSelf(frame)
+        if(active&&phase!=HydraPhase.IDLE)scheduleSelf(frame,SystemClock.uptimeMillis()+42L)
+    }
+    override fun setAlpha(alpha:Int){p.alpha=alpha}
+    override fun setColorFilter(filter:ColorFilter?){p.colorFilter=filter}
+    @Deprecated("Deprecated in Android") override fun getOpacity()=PixelFormat.TRANSLUCENT
 }
 
 /** Listening/speaking geometry is driven by RMS + eight measured FFT bands.

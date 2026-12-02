@@ -19,8 +19,7 @@ object CommandParser {
     /** Restrict decoding to supported command vocabulary. Unknown speech remains rejectable. */
     fun voicePhrases(): List<String> = buildList {
         add("[unk]")
-        add("hey assistant")
-        add("hey hydra")
+        addAll(wakeWords)
         for (verb in listOf("activate", "active", "deactivate")) {
             val letters = if (verb == "deactivate") listOf("b", "c") else listOf("a", "b", "c")
             val combinations = buildList<List<String>> {
@@ -48,19 +47,21 @@ object CommandParser {
                 add("hey assistant $verb code $letter")
             }
         }
-        for (phrase in natural.keys + queries + NativePhrases.values.keys + listOf("stop listening", "stop hydra", "confirm action", "cancel action")) {
+        for (phrase in natural.keys + queries + NativePhrases.values.keys + AppRequests.englishPhrases + listOf("stop listening", "stop hydra", "confirm action", "cancel action")) {
             add(phrase); add("hey assistant $phrase")
         }
         addAll(toList().filter { it.startsWith("hey assistant ") }.map { it.replaceFirst("hey assistant", "hey hydra") })
     }.distinct()
-    fun isExactWake(input: String): Boolean = input.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ") in setOf("hey hydra", "hey assistant")
-    fun wakePhrases(): List<String> = voicePhrases().filter { it == "[unk]" || it == "hey hydra" || it.startsWith("hey hydra ") || it == "hey assistant" || it.startsWith("hey assistant ") }
+    private val wakeWords = listOf("hey hydra", "hey assistant", "hey high draw", "hey hydro")
+    fun isExactWake(input: String): Boolean = normalize(input) in wakeWords
+    fun normalize(input: String) = input.trim().lowercase(Locale.ROOT).replace(Regex("[,.!?]"), " ").replace(Regex("\\s+"), " ").trim()
+    fun wakePhrases(): List<String> = voicePhrases().filter { phrase -> phrase == "[unk]" || wakeWords.any { phrase == it || phrase.startsWith("$it ") } }
     private val natural = mapOf("lock my phone" to "activate code a", "lock screen" to "activate code a", "turn on mobile data" to "activate code b", "turn off mobile data" to "deactivate code b", "turn on hotspot" to "activate code c", "turn off hotspot" to "deactivate code c", "turn on mobile data and hotspot" to "activate code b and c")
     private val queries = listOf("what time is it", "what is the date", "battery level", "what can you do")
     fun parse(input: String, armed: Boolean = false): Heard {
         var text = input.lowercase(Locale.ROOT).trim().replace(Regex("[,.!?]"), " ")
             .replace(Regex("\\s+"), " ").trim()
-        val prefix = listOf("hey hydra", "hey assistant").firstOrNull { text == it || text.startsWith("$it ") }
+        val prefix = wakeWords.firstOrNull { text == it || text.startsWith("$it ") }
         val wake = prefix != null
         if (prefix != null) text = text.removePrefix(prefix).trim()
         if (!wake && !armed) return Heard.Ignore
@@ -68,6 +69,7 @@ object CommandParser {
         if (text in setOf("stop hydra", "stop listening")) return Heard.Stop
         if (text in queries || text in setOf("confirm action", "cancel action")) return Heard.Query(text)
         NativePhrases.values[text]?.let { return Heard.Native(it) }
+        AppRequests.target(text)?.let { return Heard.Native("app:$it") }
         text = natural[text] ?: text
         val match = Regex("^(activate|active|deactivate) code (.+)$").matchEntire(text) ?: return Heard.Invalid
         val enabled = match.groupValues[1] != "deactivate"
@@ -89,4 +91,38 @@ object CommandParser {
 
 object NativePhrases {
     val values = mapOf("turn on flashlight" to "torch_on", "turn off flashlight" to "torch_off", "increase volume" to "volume_up", "decrease volume" to "volume_down", "open wifi settings" to "internet_settings", "open internet settings" to "internet_settings")
+}
+
+/** Only explicit open/launch requests; exact local labels are resolved on the device. */
+object AppRequests {
+    private val aliases = mapOf(
+        "you tube" to "youtube", "you tube studio" to "youtube studio", "yt studio" to "youtube studio",
+        "யூடியூப்" to "youtube", "யூ டியூப்" to "youtube", "யூடியூப் ஸ்டுடியோ" to "youtube studio",
+        "வாட்ஸ்அப்" to "whatsapp", "வாட்ஸப்" to "whatsapp", "whats app" to "whatsapp",
+        "இன்ஸ்டாகிராம்" to "instagram", "டெலிகிராம்" to "telegram",
+        "கேமரா" to "camera", "கால்குலேட்டர்" to "calculator", "செட்டிங்ஸ்" to "settings"
+    )
+    private val common = listOf("youtube", "you tube", "youtube studio", "yt studio", "whatsapp", "instagram", "telegram", "chrome", "camera", "calculator", "settings", "clock", "gmail", "maps", "phone", "messages", "spotify", "vlc", "soundcloud", "google pay", "phonepe", "chatgpt")
+    val englishPhrases = common.flatMap { listOf("open $it", "launch $it", "$it open", "$it open please") }
+    fun key(input: String): String = CommandParser.normalize(input).replace(Regex("[\\p{P}\\s]+"), "")
+    fun target(raw: String): String? {
+        val text = CommandParser.normalize(raw).removePrefix("please ").removeSuffix(" please")
+        if (text.startsWith("how ") || text.startsWith("can ") || text.startsWith("don't ") || text.startsWith("do not ") || text.contains("[unk]")) return null
+        val result = when {
+            text.startsWith("open ") -> text.removePrefix("open ")
+            text.startsWith("launch ") -> text.removePrefix("launch ")
+            text.endsWith(" open pannu") -> text.removeSuffix(" open pannu")
+            text.endsWith(" open pannunga") -> text.removeSuffix(" open pannunga")
+            text.endsWith(" open panra") -> text.removeSuffix(" open panra")
+            text.endsWith(" open") -> text.removeSuffix(" open")
+            text.endsWith(" ஓபன் பண்ணு") -> text.removeSuffix(" ஓபன் பண்ணு")
+            text.endsWith(" ஓபன் பண்ணுங்க") -> text.removeSuffix(" ஓபன் பண்ணுங்க")
+            text.endsWith(" ஓபன் செய்") -> text.removeSuffix(" ஓபன் செய்")
+            text.endsWith(" திற") -> text.removeSuffix(" திற")
+            text.endsWith(" திறக்கவும்") -> text.removeSuffix(" திறக்கவும்")
+            else -> return null
+        }.trim().removeSuffix(" app").trim()
+        if(result.isBlank() || result.length > 64 || result.contains(" and ") || result.contains("http") || result.contains("/") || result.contains(" not ")) return null
+        return aliases[result] ?: result
+    }
 }

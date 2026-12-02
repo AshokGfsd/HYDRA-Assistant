@@ -31,6 +31,13 @@ class HydraAssistantService : VoiceInteractionService() {
             VoiceInteractionService.isActiveService(context, ComponentName(context, HydraAssistantService::class.java))
         }.getOrDefault(false)
         fun bound() = active != null
+        fun launchInstalled(context: Context, intent: Intent): Boolean {
+            val launcher = active?.takeIf { selected(it) } ?: context
+            return runCatching {
+                launcher.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                HydraSession.dismissAfterLaunch()
+            }.isSuccess
+        }
         fun openOverlay() {
             if (HydraSession.visible()) return
             val service = active
@@ -59,6 +66,10 @@ class HydraSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
     companion object {
         private var current: HydraSession? = null
         fun dismiss() { current?.hide() }
+        fun dismissAfterLaunch() {
+            val session=current ?: return
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ if(current===session) session.hide() }, 350L)
+        }
         fun visible() = current != null
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

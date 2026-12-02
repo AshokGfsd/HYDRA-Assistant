@@ -12,7 +12,7 @@ class CommandParserTest {
         assertTrue(phrases.contains("hey assistant activate code a"))
         assertTrue(phrases.contains("activate code b and code c"))
         assertTrue(phrases.contains("hey assistant deactivate code b and c"))
-        for (phrase in phrases.filter { it != "[unk]" && it != "hey assistant" && it != "hey hydra" }) {
+        for (phrase in phrases.filter { it != "[unk]" && !CommandParser.isExactWake(it) }) {
             assertTrue(phrase, CommandParser.parse(phrase, true).let { it is Heard.Execute || it is Heard.Query || it is Heard.Stop || it is Heard.Native })
         }
     }
@@ -36,6 +36,16 @@ class CommandParserTest {
         assertTrue(phrases.contains("[unk]"))
         assertFalse(phrases.contains("lock my phone"))
         assertFalse(phrases.contains("activate code b"))
+    }
+    @Test fun appLaunchParsing(){
+        assertEquals(Heard.Native("app:youtube"),CommandParser.parse("Hey Hydra open YouTube"))
+        assertEquals(Heard.Native("app:youtube"),CommandParser.parse("youtube open pannu",true))
+        assertEquals(Heard.Native("app:youtube"),CommandParser.parse("யூடியூப் ஓபன் பண்ணு",true))
+        assertEquals(Heard.Native("app:youtube studio"),CommandParser.parse("open YouTube Studio",true))
+        assertEquals(Heard.Ignore,CommandParser.parse("open YouTube"))
+        assertNull(AppRequests.target("how do I open YouTube"))
+        assertNull(AppRequests.target("do not open YouTube"))
+        assertEquals(Heard.Wake,CommandParser.parse("hey high draw"))
     }
     @Test fun wakeOnly() { assertEquals(Heard.Wake, CommandParser.parse("Hey Assistant")) }
     @Test fun lock() { assertEquals(Heard.Execute(Command(listOf(Code.A), true)), CommandParser.parse("Hey Assistant, activate Code A")) }

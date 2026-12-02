@@ -33,6 +33,7 @@ object AiRouter {
     }
     suspend fun ask(context: Context, text: String): String {
         clear()
+        AppRequests.target(text)?.let { return NativeActions.run(context, "app:$it") }
         val config = AiConfig.load(context)
         if (!config.enabled || !config.valid()) return "AI is not configured. Use offline commands or enable Instabox AI in settings."
         if (text.isBlank() || text.contains("[unk]")) return "I did not catch that. Try again."

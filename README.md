@@ -1,4 +1,4 @@
-# HYDRA Assistant v0.7
+# HYDRA Assistant v0.8
 
 Native Android assistant for Android 11+. No Shizuku, Developer Options, ADB, wireless debugging or root. Select HYDRA as default assistant and explicitly enable Hey Hydra. Wait for microphone ready. Android may suspend screen-off software wake listening; default pauses when display turns off. No OEM hardware wake-word enrollment or privileged network toggling is assumed.
 
@@ -27,3 +27,6 @@ Wake recognition stays on device. AI-enabled local free-form ASR is English Vosk
 
 ## Build and verification
 GitHub Actions runs Kotlin unit tests and assembles a signed debug APK. Physical testing is required for wake recognition, system assistant window, audio synchronization, permissions and battery. Server integration requires an actual reachable HTTPS endpoint and token.
+
+## v0.8
+Explicit open/launch requests resolve exact installed launcher names locally (including common Tamil/Tanglish aliases). Native launch requests do not consult the AI. Remote speech uses adaptive onset, short pre-roll, longer silence endpointing and filtered server transcription. For better Tamil quality try HYDRA_WHISPER=base after downloading it; benchmark latency. Existing Instabox HTTPS port forwarding can replace Tailscale if reachable and authenticated. Keep the raw Ollama port private. Wake-word performance and app-launch behavior require device validation; voice playback does not support hands-free interruption, but tapping Interrupt does.

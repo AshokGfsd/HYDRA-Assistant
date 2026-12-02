@@ -52,6 +52,9 @@ class MeteredSpeech(private val model: Model, private val freeFormEnabled: Boole
                 val capture = ShortArray(rate * 8)
                 var used=0;var voiced=0;var silent=0;var capturing=false
                 var lastPartial=""
+                var noiseFloor=.003
+                var wakeQuiet=0
+                var wakeCandidate=""
                 while (running && generation == token) {
                     val count = record.read(data, 0, data.size)
                     if (count <= 0) { if (running) error("Microphone read failed: $count"); break }
@@ -61,16 +64,18 @@ class MeteredSpeech(private val model: Model, private val freeFormEnabled: Boole
                         val meter=spectrum.analyze(data,count,rate)
                         State.flow.update { if (it.overlayVisible && it.phase==HydraPhase.LISTENING) it.copy(micLevel=meter.level,bands=meter.bands) else it }
                     }
-                    if (paused) { used=0;voiced=0;silent=0;capturing=false;continue }
+                    if (paused) { used=0;voiced=0;silent=0;capturing=false;wakeQuiet=0;wakeCandidate="";continue }
                     if (remoteMode) {
-                        if (!capturing) { used=0;voiced=0;silent=0;capturing=true;checkNotNull(recognizer).reset();lastPartial="" }
+                        if (!capturing) { used=0;voiced=0;silent=0;noiseFloor=.003;capturing=true;checkNotNull(recognizer).reset();lastPartial="" }
                         var squares=0.0
                         for(i in 0 until count){val x=data[i]/32768.0;squares+=x*x}
-                        val speech=sqrt(squares/count) >= .012
-                        if(speech){voiced+=count;silent=0}else if(voiced>0)silent+=count
+                        val rms=sqrt(squares/count)
+                        val speech=rms >= maxOf(.0055,noiseFloor*2.7)
+                        if(speech){voiced+=count;silent=0}else if(voiced>0)silent+=count else noiseFloor=(noiseFloor*.94+rms*.06).coerceIn(.001,.02)
                         val copy=minOf(count,capture.size-used)
                         data.copyInto(capture,used,0,copy);used+=copy
-                        if((voiced>=rate/5 && silent>=rate*7/10) || used==capture.size){
+                        if(voiced==0 && used>rate/3){val keep=rate/4;capture.copyInto(capture,0,used-keep,used);used=keep}
+                        if((voiced>0 && silent>=rate*9/10) || used==capture.size){
                             if(voiced>=rate/5 && remoteMode){
                                 val pcm=ByteArray(used*2)
                                 for(i in 0 until used){val x=capture[i].toInt();pcm[2*i]=x.toByte();pcm[2*i+1]=(x shr 8).toByte()}
@@ -89,13 +94,27 @@ class MeteredSpeech(private val model: Model, private val freeFormEnabled: Boole
                         recognizer = if(nextFree) Recognizer(model,rate.toFloat()) else Recognizer(model,rate.toFloat(),grammar)
                         free=nextFree;lastPartial=""
                     }
-                    if(resetRequested){resetRequested=false;checkNotNull(recognizer).reset();lastPartial=""}
+                    if(resetRequested){resetRequested=false;checkNotNull(recognizer).reset();lastPartial="";wakeQuiet=0;wakeCandidate=""}
                     if(checkNotNull(recognizer).acceptWaveForm(data,count)){
-                        val result=checkNotNull(recognizer).result;lastPartial=""
+                        val result=checkNotNull(recognizer).result;lastPartial="";wakeQuiet=0;wakeCandidate=""
                         main.post { if(running&&generation==token&&!paused)listener.onResult(result) }
                     }else{
                         val partial=checkNotNull(recognizer).partialResult
                         if(partial!=lastPartial){lastPartial=partial;main.post{if(running&&generation==token&&!paused)listener.onPartialResult(partial)}}
+                        // Finalize a stable exact wake after a short quiet pause; no partial action execution.
+                        if(!commandMode){
+                            val word=runCatching{org.json.JSONObject(partial).optString("partial")}.getOrDefault("")
+                            if(CommandParser.isExactWake(word)){
+                                var energy=0.0;for(i in 0 until count){val x=data[i]/32768.0;energy+=x*x}
+                                if(word!=wakeCandidate){wakeCandidate=word;wakeQuiet=0}
+                                if(sqrt(energy/count)<.012)wakeQuiet+=count else wakeQuiet=0
+                                if(wakeQuiet>=rate*4/10){
+                                    val finalText=checkNotNull(recognizer).finalResult
+                                    checkNotNull(recognizer).reset();lastPartial="";wakeQuiet=0;wakeCandidate=""
+                                    main.post{if(running&&generation==token&&!paused)listener.onResult(finalText)}
+                                }
+                            }else{wakeCandidate="";wakeQuiet=0}
+                        }
                     }
                 }
             } catch(e:Exception){main.post{if(running&&generation==token)listener.onError(e)}}

@@ -69,7 +69,7 @@ class VoiceService : Service(), RecognitionListener {
         if (dead || busy) return
         if (!recording) { armPending = true; return }
         State.flow.update { it.copy(phase = HydraPhase.LISTENING, armed = true, liveText = "", response = "", heard = "", settingsRequest = "", status = if (showOverlay) "Wake word detected · what can I do?" else "Listening · what can I do?") }
-        armPending = false; wakeUntil = SystemClock.elapsedRealtime() + 15000
+        armPending = false; wakeUntil = SystemClock.elapsedRealtime() + 20000
         val unlocked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != true
         speech?.setCommandMode(true, ai.enabled && ai.valid() && ai.remoteSpeech && unlocked && State.flow.value.pendingAction.isBlank())
         if (showOverlay) {
@@ -77,7 +77,7 @@ class VoiceService : Service(), RecognitionListener {
             HydraAssistantService.openOverlay()
         }
         idleJob?.cancel(); idleJob = scope.launch {
-            delay(15000); wakeUntil = 0L
+            delay(20000); wakeUntil = 0L
             State.flow.update { it.copy(phase = HydraPhase.IDLE, armed = false, liveText = "", micLevel = 0f, bands = List(8) { 0f }) }; speech?.setCommandMode(false)
             if (!busy && recording) { if (onDemand) { State.status("Voice session expired"); stopSelf() } else State.status("Listening · say Hey Hydra") }
         }
@@ -102,7 +102,7 @@ class VoiceService : Service(), RecognitionListener {
             } else State.status("Voice engine busy or not ready")
             return START_NOT_STICKY
         }
-        if (started) { if (intent?.action == "ARM") arm(false); if (intent?.action == "DISARM") { wakeUntil = 0L; idleJob?.cancel(); workJob?.cancel(); busy = false; AiRouter.clear(); speech?.setCommandMode(false); speech?.reset(); speech?.setPause(false); State.flow.update { it.copy(phase = HydraPhase.IDLE, armed = false, liveText = "", micLevel = 0f, bands = List(8) { 0f }, settingsRequest = "") } }; return START_NOT_STICKY }
+        if (started) { if (intent?.action == "ARM") { if(busy) scope.launch { workJob?.cancelAndJoin(); busy=false; speech?.setPause(false); speech?.reset(); arm(false) } else arm(false) }; if(intent?.action == null && wakeEnabled(this)) { onDemand=false; State.flow.update { it.copy(onDemand=false) } }; if (intent?.action == "DISARM") { wakeUntil = 0L; idleJob?.cancel(); workJob?.cancel(); busy = false; AiRouter.clear(); speech?.setCommandMode(false); speech?.reset(); speech?.setPause(false); State.flow.update { it.copy(phase = HydraPhase.IDLE, armed = false, liveText = "", micLevel = 0f, bands = List(8) { 0f }, settingsRequest = "") } }; return START_NOT_STICKY }
         started = true
         onDemand = intent?.action == "ARM" && !wakeEnabled(this)
         armPending = intent?.action == "ARM"
@@ -139,7 +139,8 @@ class VoiceService : Service(), RecognitionListener {
         if (dead) return
         busy = false
         State.flow.update { it.copy(phase = HydraPhase.IDLE, armed = false, micLevel = 0f, bands = List(8) { 0f }) }
-        if (onDemand) { stopSelf(); return }
+        if (onDemand && !wakeEnabled(this)) { stopSelf(); return }
+        onDemand=false
         if (recording) { speech?.setCommandMode(false); speech?.reset(); speech?.setPause(false) } else startCapture()
         if (recording) State.status("Listening · say Hey Hydra")
     }
@@ -159,6 +160,7 @@ class VoiceService : Service(), RecognitionListener {
             State.flow.update { it.copy(heard = text) }
             when(val parsed = CommandParser.parse(text, true)){
                 is Heard.Query -> if(parsed.kind in setOf("confirm action","cancel action")) "Use the confirmation button or wake HYDRA again to confirm." else AiRouter.query(this, parsed.kind)
+                is Heard.Native -> if(parsed.action.startsWith("app:")) NativeActions.run(this,parsed.action) else AiRouter.ask(this,text)
                 Heard.Stop -> { setWakeEnabled(this,false); AiRouter.clear(); stopSelf(); "HYDRA stopped." }
                 else -> AiRouter.ask(this,text)
             }
@@ -174,7 +176,7 @@ class VoiceService : Service(), RecognitionListener {
         when (val heard = CommandParser.parse(text, armed)) {
             Heard.Ignore -> Unit // Never keep unrelated conversation.
             Heard.Wake -> arm(true)
-            Heard.Invalid -> { if (armed || text.startsWith("hey hydra ") || text.startsWith("hey assistant ")) execute(text) { AiRouter.ask(this, text.removePrefix("hey hydra ").removePrefix("hey assistant ")) } else State.status("Command not recognized · say Hey Hydra again") }
+            Heard.Invalid -> { if (armed || text.startsWith("hey hydra ") || text.startsWith("hey assistant ") || text.startsWith("hey high draw ") || text.startsWith("hey hydro ")) execute(text) { AiRouter.ask(this, text.removePrefix("hey hydra ").removePrefix("hey assistant ").removePrefix("hey high draw ").removePrefix("hey hydro ")) } else State.status("Command not recognized · say Hey Hydra again") }
             Heard.Stop -> { setWakeEnabled(this, false); State.status("HYDRA stopped"); HydraSession.dismiss(); stopSelf() }
             is Heard.Query -> execute(text) { AiRouter.query(this@VoiceService, heard.kind) }
             is Heard.Native -> execute(text) { NativeActions.run(this@VoiceService, heard.action) }
