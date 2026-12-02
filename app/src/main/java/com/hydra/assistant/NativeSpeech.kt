@@ -13,7 +13,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
-data class SpeechResult(val text: String = "", val confidence: Float = -1f, val error: String = "")
+data class SpeechResult(val text: String = "", val confidence: Float = -1f, val error: String = "", val errorCode:Int=0)
 
 /** One post-wake utterance; caller must stop the Vosk microphone first. Main thread only. */
 object NativeSpeech {
@@ -21,7 +21,7 @@ object NativeSpeech {
         if(engine==SpeechEngine.ON_DEVICE) Build.VERSION.SDK_INT>=31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx)
         else SpeechRecognizer.isRecognitionAvailable(ctx)
     }.getOrDefault(false)
-    suspend fun recognize(ctx: Context, options: SpeechOptions, partial: (String)->Unit, meter: (Float)->Unit, ready: ()->Unit): SpeechResult {
+    suspend fun recognize(ctx: Context, options: SpeechOptions, partial: (String)->Unit, meter: (Float)->Unit, ready: ()->Unit, timeoutMs:Long=18000L): SpeechResult {
         if(!available(ctx,options.engine))return SpeechResult(error="Selected Android speech engine is unavailable. Try Whisper or Vosk.")
         var recognizer:SpeechRecognizer?=null
         try {
@@ -53,7 +53,7 @@ object NativeSpeech {
                     putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES,arrayListOf("en-IN","ta-IN"))
                 }
             }
-            return withTimeoutOrNull(18000) {
+            return withTimeoutOrNull(timeoutMs.coerceIn(1000L,18000L)) {
                 suspendCancellableCoroutine<SpeechResult>{ cont ->
                     fun finish(value:SpeechResult){if(cont.isActive)cont.resume(value)}
                     sr.setRecognitionListener(object:RecognitionListener{
@@ -62,7 +62,7 @@ object NativeSpeech {
                         override fun onRmsChanged(rmsdB:Float){if(cont.isActive)meter(((rmsdB+2f)/12f).coerceIn(0f,1f))}
                         override fun onBufferReceived(buffer:ByteArray?){}
                         override fun onEndOfSpeech(){if(cont.isActive)meter(0f)}
-                        override fun onError(error:Int){finish(SpeechResult(error=errorMessage(error)))}
+                        override fun onError(error:Int){finish(SpeechResult(error=errorMessage(error),errorCode=error))}
                         override fun onResults(results:Bundle?){
                             val text=results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
                             val score=results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)?.firstOrNull() ?: -1f

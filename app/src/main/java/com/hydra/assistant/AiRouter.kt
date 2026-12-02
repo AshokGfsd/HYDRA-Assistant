@@ -11,7 +11,8 @@ object AiRouter {
     private var recentContext=""
     private var contextTime=0L
     fun clear(){pending=null;expires=0;State.flow.update{it.copy(pendingAction="",planSteps=emptyList())}}
-    fun resetConversation(){clear();recentContext="";contextTime=0}
+    fun clearContext(){recentContext="";contextTime=0}
+    fun resetConversation(){clear();clearContext()}
     suspend fun query(context:Context,kind:String):String=when(kind){
         "cancel action"->{clear();"Cancelled."}
         "confirm action"->{

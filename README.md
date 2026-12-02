@@ -1,4 +1,4 @@
-# HYDRA Assistant v0.11
+# HYDRA Assistant v0.12
 
 Native Android assistant for Android 11+. No Shizuku, Developer Options, ADB, wireless debugging or root. Select HYDRA as default assistant and explicitly enable Hey Hydra. Wait for microphone ready. Android may suspend screen-off software wake listening; default pauses when display turns off. No OEM hardware wake-word enrollment or privileged network toggling is assumed.
 
@@ -39,3 +39,6 @@ Update the gateway with git pull and systemctl restart hydra-ai. The new /v1/pla
 
 ## v0.11 Core Studio UI
 Native dashboard with Core / Voice / Agent / Settings navigation. Neural, Azure and Crimson theme selection persists on-device and applies to the assistant overlay. The HTML reference is adapted into native Canvas particle and metallic renderers rather than running its browser demo or simulated sound envelope. Speech settings, gateway credentials, native actions and confirmations remain unchanged. Reduced motion, voice response and screen-edge glow options are appearance preferences. No server changes required. Physical rendering and battery tests remain necessary.
+
+## v0.12 voice intelligence
+Voice settings: select wake phrase (Hey Hydra, Hey Assistant or both), focused phrase decoder or full English Vosk flexible decoder, and optional bounded follow-up conversation. Wake recognition remains offline; a final exact match is required. Vosk word confidence is an estimate, not a calibrated probability. Say the wake phrase separately and wait for listening status. Live voice diagnostics shows wake transcript and confidence. Follow-up mode is off by default, limited to four commands and a 60-second session, requires an unlocked visible assistant panel and ends on no speech, pending authorization, settings navigation, screen-off or close. End conversation or tap End to stop the session. Android one-shot recognition releases Vosk audio, retries microphone-busy/audio errors once and returns to wake mode after completion. No continuous cloud dictation, no hands-free interruption during playback, no hardware hotword guarantee. No server upgrade needed. Physical device regression tests remain necessary.

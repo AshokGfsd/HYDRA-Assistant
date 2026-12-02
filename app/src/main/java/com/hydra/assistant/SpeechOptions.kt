@@ -13,7 +13,7 @@ enum class SpeechLanguage(val title: String, val tag: String) {
     TAMIL("Tamil (India)", "ta-IN"),
     AUTO("Tamil + English (auto)", "en-IN")
 }
-data class SpeechOptions(val engine: SpeechEngine, val language: SpeechLanguage, val testOnly: Boolean) {
+data class SpeechOptions(val engine: SpeechEngine, val language: SpeechLanguage, val testOnly: Boolean, val wakePhrase:WakePhrase=WakePhrase.BOTH, val wakeDecoder:WakeDecoder=WakeDecoder.FOCUSED, val followUps:Boolean=false) {
     companion object {
         fun load(ctx: Context): SpeechOptions {
             val p = ctx.getSharedPreferences("hydra_speech", Context.MODE_PRIVATE)
@@ -21,11 +21,14 @@ data class SpeechOptions(val engine: SpeechEngine, val language: SpeechLanguage,
             val default = if (oldServer) SpeechEngine.SERVER else SpeechEngine.VOSK
             val engine = runCatching { SpeechEngine.valueOf(p.getString("engine", default.name).orEmpty()) }.getOrDefault(default)
             val language = runCatching { SpeechLanguage.valueOf(p.getString("language", SpeechLanguage.ENGLISH.name).orEmpty()) }.getOrDefault(SpeechLanguage.ENGLISH)
-            return SpeechOptions(engine, language, p.getBoolean("test_only", false))
+            val phrase=runCatching{WakePhrase.valueOf(p.getString("wake_phrase",WakePhrase.BOTH.name).orEmpty())}.getOrDefault(WakePhrase.BOTH)
+            val decoder=runCatching{WakeDecoder.valueOf(p.getString("wake_decoder",WakeDecoder.FOCUSED.name).orEmpty())}.getOrDefault(WakeDecoder.FOCUSED)
+            return SpeechOptions(engine, language, p.getBoolean("test_only", false),phrase,decoder,p.getBoolean("follow_ups",false))
         }
         fun save(ctx: Context, settings: SpeechOptions) {
             check(ctx.getSharedPreferences("hydra_speech", Context.MODE_PRIVATE).edit().putString("engine",settings.engine.name)
-                .putString("language",settings.language.name).putBoolean("test_only",settings.testOnly).commit())
+                .putString("language",settings.language.name).putBoolean("test_only",settings.testOnly)
+                .putString("wake_phrase",settings.wakePhrase.name).putString("wake_decoder",settings.wakeDecoder.name).putBoolean("follow_ups",settings.followUps).commit())
         }
     }
 }

@@ -112,12 +112,23 @@ class MainActivity : ComponentActivity() {
         var engine by remember{mutableStateOf(initial.engine)}
         var language by remember{mutableStateOf(initial.language)}
         var test by remember{mutableStateOf(initial.testOnly)}
+        var wakePhrase by remember{mutableStateOf(initial.wakePhrase)}
+        var decoder by remember{mutableStateOf(initial.wakeDecoder)}
+        var followUps by remember{mutableStateOf(initial.followUps)}
         var saved by remember{mutableStateOf("")}
         val state by State.flow.collectAsState()
         Card(Modifier.fillMaxWidth()){
             Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text("Speech recognition",style=MaterialTheme.typography.titleMedium)
-                Text("Choose a command recognition engine. Hey Hydra stays offline.",style=MaterialTheme.typography.bodySmall)
+                Text("Choose a command recognition engine. Wake detection stays offline.",style=MaterialTheme.typography.bodySmall)
+                Text("Wake phrase",fontWeight=FontWeight.Medium)
+                WakePhrase.entries.forEach{item->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(selected=wakePhrase==item,onClick={wakePhrase=item;saved=""});Text(item.title)}}
+                Text("Wake decoder",fontWeight=FontWeight.Medium)
+                WakeDecoder.entries.forEach{item->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(selected=decoder==item,onClick={decoder=item;saved=""});Column(Modifier.weight(1f)){Text(item.title);Text(item.description,style=MaterialTheme.typography.bodySmall)}}}
+                HorizontalDivider()
+                Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Follow-up conversation");Text("Up to four commands / 60 seconds while the unlocked assistant panel stays open. Stops on silence or closing the panel. Say end conversation to stop.",style=MaterialTheme.typography.bodySmall)};Switch(checked=followUps,onCheckedChange={followUps=it;saved=""})}
+                HorizontalDivider()
+                Text("Command speech engine",fontWeight=FontWeight.Medium)
                 SpeechEngine.entries.forEach{item->
                     Row(verticalAlignment=Alignment.CenterVertically){
                         RadioButton(selected=engine==item,onClick={engine=item;saved=""})
@@ -145,12 +156,16 @@ class MainActivity : ComponentActivity() {
                 Button(onClick={
                     if(engine==SpeechEngine.ON_DEVICE&&!NativeSpeech.available(this@MainActivity,engine)){saved="On-device recognition unavailable. Choose another engine.";return@Button}
                     if(engine==SpeechEngine.SERVER&&!AiConfig.load(this@MainActivity).valid()){saved="Save valid Instabox URL and token first.";return@Button}
-                    runCatching{SpeechOptions.save(this@MainActivity,SpeechOptions(engine,language,test))}.onSuccess{
+                    runCatching{SpeechOptions.save(this@MainActivity,SpeechOptions(engine,language,test,wakePhrase,decoder,followUps))}.onSuccess{
                         VoiceService.stopAll(this@MainActivity)
                         saved="Saved. Enable Hey Hydra again."
                     }.onFailure{saved="Could not save settings."}
                 },modifier=Modifier.fillMaxWidth()){Text("Save speech settings")}
                 if(saved.isNotBlank())Text(saved,style=MaterialTheme.typography.bodySmall)
+                Text("Wake: ${state.wakePhrase} · ${state.wakeDecoder}",style=MaterialTheme.typography.bodySmall)
+                if(state.lastWakeText.isNotBlank())Text("Last wake transcript: ${state.lastWakeText}")
+                if(state.wakeConfidence>=0f)Text("Wake confidence estimate: ${(state.wakeConfidence*100).toInt()}%")
+                Text("Rejected low-confidence wake matches: ${state.wakeRejections}",style=MaterialTheme.typography.bodySmall)
                 if(state.speechEngine.isNotBlank())Text("Last active engine: ${state.speechEngine}",style=MaterialTheme.typography.bodySmall)
                 if(state.speechResult.isNotBlank())Text("Last transcript: ${state.speechResult}")
                 if(state.speechConfidence>=0f)Text("Provider confidence: ${(state.speechConfidence*100).toInt()}% (estimate)",style=MaterialTheme.typography.bodySmall)
@@ -280,6 +295,7 @@ class MainActivity : ComponentActivity() {
                                 Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                     Text(if(state.ready)"● MICROPHONE READY" else state.status,color=Color(theme.accent),fontWeight=FontWeight.Medium)
                                     Text("Wake detections: ${state.wakeCount}")
+                                    if(state.followUp)Text("Follow-up · ${state.turnsLeft} commands remaining",color=Color(theme.accent))
                                     if(state.sessionError.isNotBlank())Text(state.sessionError,color=MaterialTheme.colorScheme.error)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Live voice diagnostics", modifier = Modifier.weight(1f))

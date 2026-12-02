@@ -15,7 +15,7 @@ import org.vosk.android.RecognitionListener
 import kotlin.math.sqrt
 
 /** Microphone ownership remains in one foreground service. No microphone data is saved. */
-class MeteredSpeech(private val model: Model, private val freeFormEnabled: Boolean, private val shortWake: Boolean, private val onRemoteAudio: (ByteArray)->Unit) {
+class MeteredSpeech(private val model: Model, private val freeFormEnabled: Boolean, private val options: SpeechOptions, private val onRemoteAudio: (ByteArray)->Unit) {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var running = false
     @Volatile private var paused = false
@@ -27,10 +27,12 @@ class MeteredSpeech(private val model: Model, private val freeFormEnabled: Boole
     private var recorder: AudioRecord? = null
     private val rate = 16000
     private val grammar = JSONArray(CommandParser.voicePhrases()).toString()
-    private val wakeGrammar = if(shortWake) JSONArray(CommandParser.shortWakePhrases()).toString() else grammar
-    fun setCommandMode(value: Boolean, remote: Boolean = false) { commandMode = value; remoteMode = value && remote }
-    fun reset() { resetRequested = true }
-    fun setPause(value: Boolean) { paused = value; if (value) resetRequested = true }
+    private val wakeGrammar = JSONArray(options.wakePhrase.variants + "[unk]").toString()
+    private fun newDecoder(mode:Int):Recognizer = (if(mode==2 || (mode==0&&options.wakeDecoder==WakeDecoder.FLEXIBLE)) Recognizer(model,rate.toFloat()) else Recognizer(model,rate.toFloat(),if(mode==0)wakeGrammar else grammar)).apply{setWords(mode==0)}
+    @Volatile private var modeEpoch=0
+    fun setCommandMode(value: Boolean, remote: Boolean = false) { if(commandMode!=value||remoteMode!=(value&&remote)){modeEpoch++;resetRequested=true};commandMode = value; remoteMode = value && remote }
+    fun reset() { modeEpoch++;resetRequested = true }
+    fun setPause(value: Boolean) { if(paused!=value){modeEpoch++;resetRequested=true};paused = value }
     @SuppressLint("MissingPermission")
     fun startListening(listener: RecognitionListener): Boolean {
         if (thread?.isAlive == true) return false
@@ -47,7 +49,7 @@ class MeteredSpeech(private val model: Model, private val freeFormEnabled: Boole
             try {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
                 var decoderMode = 0
-                recognizer = Recognizer(model, rate.toFloat(), wakeGrammar)
+                recognizer = newDecoder(0)
                 val data = ShortArray(800)
                 val spectrum = AudioSpectrum()
                 val capture = ShortArray(rate * 8)
@@ -60,6 +62,7 @@ class MeteredSpeech(private val model: Model, private val freeFormEnabled: Boole
                     val count = record.read(data, 0, data.size)
                     if (count <= 0) { if (running) error("Microphone read failed: $count"); break }
                     if (!running || generation != token) break
+                    val epoch=modeEpoch
                     val state = State.flow.value
                     if (!paused && state.overlayVisible && state.phase == HydraPhase.LISTENING) {
                         val meter=spectrum.analyze(data,count,rate)
@@ -67,7 +70,7 @@ class MeteredSpeech(private val model: Model, private val freeFormEnabled: Boole
                     }
                     if (paused) { used=0;voiced=0;silent=0;capturing=false;wakeQuiet=0;wakeCandidate="";continue }
                     if (remoteMode) {
-                        if (!capturing) { used=0;voiced=0;silent=0;noiseFloor=.003;capturing=true;checkNotNull(recognizer).reset();lastPartial="" }
+                        if (!capturing||resetRequested) { resetRequested=false;used=0;voiced=0;silent=0;noiseFloor=.003;capturing=true;checkNotNull(recognizer).reset();lastPartial="" }
                         var squares=0.0
                         for(i in 0 until count){val x=data[i]/32768.0;squares+=x*x}
                         val rms=sqrt(squares/count)
@@ -81,7 +84,7 @@ class MeteredSpeech(private val model: Model, private val freeFormEnabled: Boole
                                 val pcm=ByteArray(used*2)
                                 for(i in 0 until used){val x=capture[i].toInt();pcm[2*i]=x.toByte();pcm[2*i+1]=(x shr 8).toByte()}
                                 remoteMode=false;paused=true
-                                main.post { if(running&&generation==token)onRemoteAudio(pcm) }
+                                main.post { if(running&&generation==token&&modeEpoch==epoch)onRemoteAudio(pcm) else pcm.fill(0) }
                             }
                             used=0;voiced=0;silent=0;capturing=false
                         }
@@ -92,27 +95,27 @@ class MeteredSpeech(private val model: Model, private val freeFormEnabled: Boole
                     if(nextMode!=decoderMode){
                         checkNotNull(recognizer).close()
                         recognizer = null
-                        recognizer = if(nextMode==2) Recognizer(model,rate.toFloat()) else Recognizer(model,rate.toFloat(),if(nextMode==0)wakeGrammar else grammar)
+                        recognizer = newDecoder(nextMode)
                         decoderMode=nextMode;lastPartial=""
                     }
                     if(resetRequested){resetRequested=false;checkNotNull(recognizer).reset();lastPartial="";wakeQuiet=0;wakeCandidate=""}
                     if(checkNotNull(recognizer).acceptWaveForm(data,count)){
                         val result=checkNotNull(recognizer).result;lastPartial="";wakeQuiet=0;wakeCandidate=""
-                        main.post { if(running&&generation==token&&!paused)listener.onResult(result) }
+                        main.post { if(running&&generation==token&&modeEpoch==epoch&&!paused)listener.onResult(result) }
                     }else{
                         val partial=checkNotNull(recognizer).partialResult
-                        if(partial!=lastPartial){lastPartial=partial;main.post{if(running&&generation==token&&!paused)listener.onPartialResult(partial)}}
+                        if(partial!=lastPartial){lastPartial=partial;main.post{if(running&&generation==token&&modeEpoch==epoch&&!paused)listener.onPartialResult(partial)}}
                         // Finalize a stable exact wake after a short quiet pause; no partial action execution.
                         if(!commandMode){
                             val word=runCatching{org.json.JSONObject(partial).optString("partial")}.getOrDefault("")
-                            if(CommandParser.isExactWake(word)){
+                            if(WakePolicy.matches(word,options.wakePhrase)){
                                 var energy=0.0;for(i in 0 until count){val x=data[i]/32768.0;energy+=x*x}
                                 if(word!=wakeCandidate){wakeCandidate=word;wakeQuiet=0}
                                 if(sqrt(energy/count)<.012)wakeQuiet+=count else wakeQuiet=0
-                                if(wakeQuiet>=rate*4/10){
+                                if(wakeQuiet>=rate*5/10){
                                     val finalText=checkNotNull(recognizer).finalResult
                                     checkNotNull(recognizer).reset();lastPartial="";wakeQuiet=0;wakeCandidate=""
-                                    main.post{if(running&&generation==token&&!paused)listener.onResult(finalText)}
+                                    main.post{if(running&&generation==token&&modeEpoch==epoch&&!paused)listener.onResult(finalText)}
                                 }
                             }else{wakeCandidate="";wakeQuiet=0}
                         }

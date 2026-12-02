@@ -119,7 +119,7 @@ class HydraGlassOverlay(
         }
         line(themeRow,top=8)
         status.letterSpacing=.12f;line(status,top=12)
-        core.setOnClickListener{if(lastState.phase==HydraPhase.IDLE||lastState.phase==HydraPhase.SPEAKING)onSpeak()}
+        core.setOnClickListener{if(lastState.phase==HydraPhase.IDLE||lastState.phase==HydraPhase.SPEAKING||lastState.phase==HydraPhase.LISTENING)onSpeak()}
         line(core,if(resources.configuration.screenHeightDp<680)166 else 208,0)
         line(headline,top=0);line(detail,top=7)
         confirmRow.orientation=LinearLayout.HORIZONTAL
@@ -196,7 +196,7 @@ class HydraGlassOverlay(
         val phase=state.phase
         status.text=(if(state.speechTest)"TEST · " else "")+when(phase){
             HydraPhase.IDLE->if(state.ready)"● CORE ONLINE · STANDBY" else "○ CORE · STANDBY"
-            HydraPhase.LISTENING->"● VOICE INPUT ACTIVE"
+            HydraPhase.LISTENING->if(state.followUp)"● FOLLOW-UP · ${state.turnsLeft} LEFT" else "● VOICE INPUT ACTIVE"
             HydraPhase.THINKING->"◉ UNDERSTANDING REQUEST"
             HydraPhase.PROCESSING->"◉ EXECUTING PLAN"
             HydraPhase.SPEAKING->"● VOICE RESPONSE"
@@ -220,9 +220,9 @@ class HydraGlassOverlay(
         networkKind=state.settingsRequest
         network.visibility=if(networkKind.isNotBlank()&&phase==HydraPhase.IDLE)View.VISIBLE else View.GONE
         chips.visibility=if(phase==HydraPhase.IDLE&&state.pendingAction.isBlank())View.VISIBLE else View.GONE
-        mic.text=when(phase){HydraPhase.LISTENING->"Live";HydraPhase.SPEAKING->"Interrupt";else->"Speak"}
+        mic.text=when(phase){HydraPhase.LISTENING->"End";HydraPhase.SPEAKING->"Interrupt";else->"Speak"}
         mic.isEnabled=phase==HydraPhase.IDLE||phase==HydraPhase.LISTENING||phase==HydraPhase.SPEAKING
-        footer.text=when(phase){HydraPhase.IDLE->"TAP TO SPEAK";HydraPhase.LISTENING->"LISTENING";HydraPhase.SPEAKING->"TAP TO INTERRUPT";else->"PLEASE REVIEW RESPONSE"}
+        footer.text=when(phase){HydraPhase.IDLE->"TAP TO SPEAK";HydraPhase.LISTENING->"TAP TO END LISTENING";HydraPhase.SPEAKING->"TAP TO INTERRUPT";else->"PLEASE REVIEW RESPONSE"}
         if(lastPhase!=phase){lastPhase=phase;headline.animate().cancel();if(!appearance.reduceMotion){headline.alpha=.75f;headline.animate().alpha(1f).setDuration(160).start()}else headline.alpha=1f}
         core.update(appearance,state)
         edge.update(phase,state.micLevel)

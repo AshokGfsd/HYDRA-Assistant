@@ -93,6 +93,11 @@ class HydraSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
         runCatching { ContextCompat.startForegroundService(ctx, Intent(ctx, VoiceService::class.java).setAction("ARM")) }
             .onFailure { State.status("Open HYDRA to start microphone: ${it.javaClass.simpleName}") }
     }
+    private fun toggleMic(){
+        val state=State.flow.value
+        if(state.phase==HydraPhase.LISTENING&&state.armed){runCatching{ctx.startService(Intent(ctx,VoiceService::class.java).setAction("END_SESSION"))};return}
+        startMic()
+    }
     private fun manual(text: String) {
         if (actionJob?.isActive == true) return
         val request = CommandParser.parse(text, true)
@@ -125,7 +130,7 @@ class HydraSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
         if(ScreenReader.requested()&&state.isFocused)ScreenReader.receive(ctx,state.assistStructure)
     }
     override fun onCreateContentView(): View {
-        val view = HydraGlassOverlay(ctx, onSpeak = { startMic() }, onCommand = { manual(it) }, onSettings = {
+        val view = HydraGlassOverlay(ctx, onSpeak = { toggleMic() }, onCommand = { manual(it) }, onSettings = {
             runCatching { startAssistantActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             hide()
         }, onNetwork = { kind ->
