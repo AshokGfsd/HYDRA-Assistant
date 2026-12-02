@@ -212,10 +212,11 @@ class HydraGlassOverlay(
         headline.textSize=if(headline.text.length>110)19f else 25f
         detail.text=when(phase){
             HydraPhase.LISTENING->state.liveText.ifBlank{if(state.speechEngine.isBlank())"Go ahead. Tell me what you need." else "Speak now · ${state.speechEngine}"}
-            HydraPhase.THINKING,HydraPhase.PROCESSING->state.heard.take(160)
+            HydraPhase.THINKING->state.heard.take(160)
+            HydraPhase.PROCESSING->if(state.execution.active)state.execution.receipts.joinToString("\n"){"${it.index}. ${it.tool.replace('_',' ')} · ${it.outcome.title}"} else state.heard.take(160)
             else->state.speechError.ifBlank{state.sessionError.ifBlank{if(state.planSteps.isNotEmpty())state.planSteps.mapIndexed{i,s->"${i+1}. $s"}.joinToString("\n") else state.pendingAction.ifBlank{state.heard.takeIf{it.isNotBlank()}?.let{"Heard: $it"} ?: "Anything you need, just say the word."}}}
         }
-        detail.maxLines=if(state.planSteps.isNotEmpty())Int.MAX_VALUE else 5
+        detail.maxLines=if(state.planSteps.isNotEmpty()||state.execution.active)Int.MAX_VALUE else 5
         confirmRow.visibility=if(state.pendingAction.isNotBlank()&&phase==HydraPhase.IDLE)View.VISIBLE else View.GONE
         networkKind=state.settingsRequest
         network.visibility=if(networkKind.isNotBlank()&&phase==HydraPhase.IDLE)View.VISIBLE else View.GONE

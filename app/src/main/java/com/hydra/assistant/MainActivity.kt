@@ -202,7 +202,7 @@ class MainActivity : ComponentActivity() {
                     state.planSteps.forEachIndexed{i,step->Text("${i+1}. $step")}
                     Text("Confirm from the assistant overlay to execute.")
                 }
-                OutlinedButton(onClick={AiRouter.resetConversation();State.status("Agent context cleared")},modifier=Modifier.fillMaxWidth()){Text("Clear agent context")}
+                OutlinedButton(enabled=!state.execution.active,onClick={AiRouter.resetConversation();State.status("Agent context cleared")},modifier=Modifier.fillMaxWidth()){Text("Clear agent context")}
             }
         }
     }
@@ -340,6 +340,26 @@ class MainActivity : ComponentActivity() {
                     }
                 }) { Text(if (manualBusy) "Executing…" else "Run command (stop listening first)") }
 
+                                Text("Execution report",style=MaterialTheme.typography.titleMedium)
+                                Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                                    val report=state.execution
+                                    if(report.receipts.isEmpty())Text("No approved plan executed yet.",color=Color(theme.muted))
+                                    else {
+                                        val completed=report.receipts.count{it.outcome !in setOf(Outcome.READY,Outcome.RUNNING)}
+                                        LinearProgressIndicator(progress={completed.toFloat()/report.receipts.size},modifier=Modifier.fillMaxWidth())
+                                        Text(if(report.active)"Plan running" else "Last plan · $completed/${report.receipts.size} accounted for")
+                                        report.receipts.forEach{receipt->
+                                            Row(verticalAlignment=Alignment.CenterVertically){
+                                                Column(Modifier.weight(1f)){
+                                                    Text("${receipt.index}. ${receipt.tool.replace('_',' ')}",fontWeight=FontWeight.Medium)
+                                                    Text("Attempts: ${receipt.attempts}",style=MaterialTheme.typography.bodySmall,color=Color(theme.muted))
+                                                }
+                                                Text(receipt.outcome.title,color=if(receipt.outcome==Outcome.VERIFIED)Color(0xFF8EE1AA) else if(receipt.outcome in setOf(Outcome.FAILED,Outcome.UNKNOWN))MaterialTheme.colorScheme.error else Color(theme.muted),style=MaterialTheme.typography.bodySmall)
+                                            }
+                                        }
+                                        OutlinedButton(enabled=!report.active,onClick={State.flow.update{it.copy(execution=ExecutionReport())}},modifier=Modifier.fillMaxWidth()){Text("Clear execution report")}
+                                    }
+                                }}
                                 Text("Session activity",style=MaterialTheme.typography.titleMedium)
                                 Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                     if(state.history.isEmpty())Text("No command results yet.",color=Color(theme.muted))else state.history.forEach{Text(it,style=MaterialTheme.typography.bodyMedium);HorizontalDivider()}

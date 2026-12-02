@@ -3,6 +3,8 @@ package com.hydra.assistant
 import android.content.Context
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.update
 
 object AiRouter {
@@ -10,11 +12,13 @@ object AiRouter {
     private var expires=0L
     private var recentContext=""
     private var contextTime=0L
+    private var executing=false
+    private var executionJob:Job?=null
     fun clear(){pending=null;expires=0;State.flow.update{it.copy(pendingAction="",planSteps=emptyList())}}
     fun clearContext(){recentContext="";contextTime=0}
-    fun resetConversation(){clear();clearContext()}
+    fun resetConversation(){executionJob?.cancel();clear();clearContext()}
     suspend fun query(context:Context,kind:String):String=when(kind){
-        "cancel action"->{clear();"Cancelled."}
+        "cancel action"->{executionJob?.cancel();clear();"Cancelled. Check the execution report for any action already dispatched."}
         "confirm action"->{
             val plan=pending?.takeIf{SystemClock.elapsedRealtime()<expires}
             clear()
@@ -27,21 +31,26 @@ object AiRouter {
     private suspend fun execute(ctx:Context,plan:AgentPlan):String {
         AgentPolicy.validate(plan.steps)?.let{return it}
         if(ctx.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked==true)return "Unlock your phone first."
+        if(executing)return "An approved plan is already running."
+        executing=true
+        executionJob=currentCoroutineContext()[Job]
         State.flow.update{it.copy(phase=HydraPhase.PROCESSING)}
-        val results=mutableListOf<String>()
-        for((index,step) in plan.steps.withIndex()){
-            State.status("Step ${index+1}/${plan.steps.size}: ${step.tool}")
-            val result=AgentTools.run(ctx,step)
-            results+=result.message
-            // Do not retain phone numbers, message text, screen contents or transcripts as agent context.
-            State.log("Step ${index+1}: ${step.tool} · ${if(result.success)"accepted" else "failed"}")
-            if(!result.success)break
-            recentContext="Most recent completed tool request: ${step.tool}."
-            contextTime=SystemClock.elapsedRealtime()
-        }
-        return results.joinToString(" ")
+        return try{
+            ExecutionEngine.run(plan.steps,{AgentTools.preflight(ctx,it)},{AgentTools.run(ctx,it)},{report->
+                // Store only tool names, statuses and attempt counts; no contact names, screen text or message bodies.
+                State.flow.update{it.copy(execution=report.copy(summary=""),status=if(report.active)report.summary else "Execution report ready")}
+                if(!report.active){
+                    report.receipts.forEach{receipt->State.log("Step ${receipt.index}: ${receipt.tool} · ${receipt.outcome.title} · ${receipt.attempts} attempt(s)")}
+                    report.receipts.lastOrNull{it.outcome in setOf(Outcome.VERIFIED,Outcome.DISPATCHED,Outcome.MANUAL)}?.let{
+                        recentContext="Most recent tool: ${it.tool}; outcome: ${it.outcome.title}."
+                        contextTime=SystemClock.elapsedRealtime()
+                    }
+                }
+            })
+        }finally{executionJob=null;executing=false}
     }
     suspend fun ask(context:Context,text:String):String{
+        if(executing)return "An approved plan is running. Wait or stop HYDRA."
         clear()
         if(CommandParser.normalize(text) in setOf("scan screen","analyze screen","capture screen","scan my screen","screen scan pannu","screen analyze pannu","திரையை ஸ்கேன் செய்"))return VisionCapture.request(context)
         if(ScreenReader.isRequest(text))return ScreenReader.read(context)

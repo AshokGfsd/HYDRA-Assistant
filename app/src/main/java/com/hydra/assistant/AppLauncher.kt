@@ -14,24 +14,30 @@ object AppLauncher {
         "spotify" to "com.spotify.music", "vlc" to "org.videolan.vlc", "soundcloud" to "com.soundcloud.android",
         "googlepay" to "com.google.android.apps.nbu.paisa.user", "phonepe" to "com.phonepe.app", "chatgpt" to "com.openai.chatgpt"
     )
-    fun open(context: Context, name: String): String {
-        if(context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) return "Unlock your phone first."
+    data class Resolution(val intent:Intent?=null,val label:String="",val error:String?=null)
+    fun resolve(context:Context,name:String):Resolution {
+        if(context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) return Resolution(error="Unlock your phone first.")
         val key=AppRequests.key(name)
-        if(key.isBlank()) return "Say the name of an installed app."
+        if(key.isBlank()) return Resolution(error="Say the name of an installed app.")
         val pm=context.packageManager
         val apps=pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)
         val exact=apps.filter { AppRequests.key(it.loadLabel(pm).toString())==key || AppRequests.key(it.activityInfo.applicationInfo.loadLabel(pm).toString())==key }
         val preferred=known[key]?.let { pkg -> apps.filter { it.activityInfo.packageName==pkg } }.orEmpty()
         val candidates=(if(preferred.isNotEmpty())preferred else exact).distinctBy{it.activityInfo.packageName}
-        if(candidates.isEmpty()) return "I could not find an installed app named $name. Try its exact launcher name."
-        if(candidates.size>1) return "More than one installed app matches $name. Open the app manually."
+        if(candidates.isEmpty()) return Resolution(error="I could not find an installed app named $name. Try its exact launcher name.")
+        if(candidates.size>1) return Resolution(error="More than one installed app matches $name. Open the app manually.")
         val item=candidates.first()
         val info=item.activityInfo
-        if(info.packageName==context.packageName) return "HYDRA is already available here."
+        if(info.packageName==context.packageName) return Resolution(error="HYDRA is already available here.")
         val intent=pm.getLaunchIntentForPackage(info.packageName)
             ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(ComponentName(info.packageName,info.name))
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val label=item.loadLabel(pm).toString()
-        return if(HydraAssistantService.launchInstalled(context,intent)) "Opening $label." else "Android could not launch $label. Try opening it manually."
+        return Resolution(intent,label)
+    }
+    fun open(context:Context,name:String):String {
+        val resolved=resolve(context,name)
+        val intent=resolved.intent?:return resolved.error?:"No launch target."
+        return if(HydraAssistantService.launchInstalled(context,intent)) "Opening ${resolved.label}." else "Android could not launch ${resolved.label}. Try opening it manually."
     }
 }

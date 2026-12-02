@@ -6,6 +6,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CameraCharacteristics
+import android.os.Handler
+import android.os.Looper
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 import android.net.Uri
 import android.provider.ContactsContract
 import android.view.KeyEvent
@@ -13,7 +20,6 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-data class ToolResult(val success:Boolean,val message:String)
 object AgentTools {
     private fun dispatch(ctx:Context,intent:Intent):Boolean = HydraAssistantService.launchInstalled(ctx,intent)
     private fun phoneNumber(raw:String):String? {
@@ -34,69 +40,114 @@ object AgentTools {
             when(matches.size){1->matches.first() to "";0->null to "No exact contact found for $target.";else->null to "Multiple numbers match $target. Provide the exact number."}
         }
     }
+    private fun fail(message:String)=ToolResult(Outcome.FAILED,message)
+    private fun dispatchResult(ok:Boolean,message:String,error:String,manual:Boolean=false)=
+        if(ok)ToolResult(if(manual)Outcome.MANUAL else Outcome.DISPATCHED,message)else fail(error)
+    private fun cameraId(manager:CameraManager):String?=manager.cameraIdList.firstOrNull{manager.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE)==true}
+    suspend fun preflight(ctx:Context,s:AgentStep):String?{
+        if(ctx.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked==true)return "Unlock your phone first."
+        return try{
+            when(s.tool){
+                "volume_up","volume_down","media_next","media_pause","media_resume"->if(ctx.getSystemService(AudioManager::class.java)==null)"Audio controls unavailable." else null
+                "torch_on","torch_off"->{
+                    val camera=ctx.getSystemService(CameraManager::class.java)
+                    if(ContextCompat.checkSelfPermission(ctx,Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)"Grant flashlight permission first."
+                    else if(camera==null||cameraId(camera)==null)"No available flashlight."
+                    else null
+                }
+                "open_app"->AppLauncher.resolve(ctx,s.target).error
+                "sms_draft","dial"->{val (number,error)=resolveNumber(ctx,s.target);if(number==null)error else null}
+                "lock"->if(!DeviceControls.adminActive(ctx))"Enable screen lock admin first." else null
+                else->null
+            }
+        }catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(e:Exception){"Preflight failed: ${e.javaClass.simpleName}"}
+    }
+    private suspend fun torch(ctx:Context,on:Boolean):ToolResult {
+        val camera=ctx.getSystemService(CameraManager::class.java)?:return fail("Flashlight unavailable.")
+        val id=cameraId(camera)?:return fail("No flashlight found.")
+        if(ContextCompat.checkSelfPermission(ctx,Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)return fail("Grant flashlight permission first.")
+        val observed=CompletableDeferred<Boolean>()
+        val callback=object:CameraManager.TorchCallback(){
+            override fun onTorchModeChanged(cameraId:String,enabled:Boolean){if(cameraId==id&&enabled==on)observed.complete(true)}
+            override fun onTorchModeUnavailable(cameraId:String){ /* Do not claim state if hardware is busy. */ }
+        }
+        // Issue the mutation only once; register afterwards to read the current reported state.
+        camera.setTorchMode(id,on)
+        return try{
+            camera.registerTorchCallback(callback,Handler(Looper.getMainLooper()))
+            if(withTimeoutOrNull(1800){observed.await()}==true)ToolResult(Outcome.VERIFIED,"Android reports flashlight ${if(on)"on" else "off"}.")
+            else ToolResult(Outcome.UNKNOWN,"Flashlight request sent, but Android did not confirm its state. Check manually.")
+        }catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){
+            ToolResult(Outcome.UNKNOWN,"Flashlight request sent; state observation failed. Check manually.")
+        }finally{runCatching{camera.unregisterTorchCallback(callback)}}
+    }
     suspend fun run(ctx:Context,s:AgentStep):ToolResult {
-        if(ctx.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked==true)return ToolResult(false,"Unlock your phone first.")
+        if(ctx.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked==true)return fail("Unlock your phone first.")
         return try {
             when(s.tool){
                 "volume_up","volume_down"->{
-                    val a=ctx.getSystemService(AudioManager::class.java)?:return ToolResult(false,"Volume unavailable.")
+                    val a=ctx.getSystemService(AudioManager::class.java)?:return fail("Volume unavailable.")
                     val before=a.getStreamVolume(AudioManager.STREAM_MUSIC)
                     a.adjustStreamVolume(AudioManager.STREAM_MUSIC,if(s.tool=="volume_up")AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER,0)
-                    val after=a.getStreamVolume(AudioManager.STREAM_MUSIC)
                     val max=a.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                    val ok=if(s.tool=="volume_up")after>before||before==max else after<before||before==0
-                    ToolResult(ok,"Media volume checked: $before → $after of $max.")
+                    var after=a.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    fun verified()=if(s.tool=="volume_up")after>before||(before==max&&after==max) else after<before||(before==0&&after==0)
+                    repeat(4){if(!verified()){delay(100);after=a.getStreamVolume(AudioManager.STREAM_MUSIC)}}
+                    if(verified())ToolResult(Outcome.VERIFIED,"Media volume checked: $before → $after of $max.")
+                    else ToolResult(Outcome.UNKNOWN,"Volume request sent, but expected change not observed. Current level $after of $max. No repeat.")
                 }
-                "torch_on","torch_off"->{
-                    val result=NativeActions.run(ctx,s.tool)
-                    val accepted=result=="Flashlight enabled."||result=="Flashlight disabled."
-                    ToolResult(accepted,if(accepted)"Flashlight change accepted by Android; physical light not verified." else result)
-                }
+                "torch_on","torch_off"->torch(ctx,s.tool=="torch_on")
                 "battery","time","date"->{
                     val msg=LocalRequests.answer(ctx,when(s.tool){"battery"->"battery level";"time"->"what time is it";else->"what is the date"})
-                    ToolResult(!msg.contains("unavailable",true),msg)
+                    ToolResult(if(msg.contains("unavailable",true))Outcome.FAILED else Outcome.VERIFIED,msg)
                 }
                 "open_app"->{
                     val msg=AppLauncher.open(ctx,s.target)
-                    ToolResult(msg.startsWith("Opening "),if(msg.startsWith("Opening "))"$msg Launch request dispatched; foreground not independently verified." else msg)
+                    if(msg.startsWith("Opening "))ToolResult(Outcome.DISPATCHED,"$msg Foreground not independently verified.") else fail(msg)
                 }
                 "youtube_search"->{
                     val url=Uri.Builder().scheme("https").authority("www.youtube.com").path("results").appendQueryParameter("search_query",s.target).build()
                     val specific=Intent(Intent.ACTION_VIEW,url).setPackage("com.google.android.youtube")
                     val ok=dispatch(ctx,specific)||dispatch(ctx,Intent(Intent.ACTION_VIEW,url))
-                    ToolResult(ok,if(ok)"YouTube search requested for ${s.target}. Choose the correct result to play." else "No app could open YouTube search.")
+                    dispatchResult(ok,"YouTube search requested. Choose the correct result to play.","No app could open YouTube search.",true)
                 }
                 "web_search"->{
                     val url=Uri.Builder().scheme("https").authority("www.google.com").path("search").appendQueryParameter("q",s.target).build()
                     val ok=dispatch(ctx,Intent(Intent.ACTION_VIEW,url))
-                    ToolResult(ok,if(ok)"Web search requested." else "No browser available.")
+                    dispatchResult(ok,"Web search requested; page not verified.","No browser available.")
                 }
                 "sms_draft","dial"->{
                     val (number,error)=resolveNumber(ctx,s.target)
-                    if(number==null)return ToolResult(false,error)
+                    if(number==null)return fail(error)
                     val intent=if(s.tool=="sms_draft")Intent(Intent.ACTION_SENDTO,Uri.fromParts("smsto",number,null)).putExtra("sms_body",s.text)
                         else Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",number,null))
                     val ok=dispatch(ctx,intent)
-                    ToolResult(ok,if(!ok)"No compatible app." else if(s.tool=="sms_draft")"SMS draft requested. Verify the recipient and message, then tap Send yourself." else "Dialer requested. Verify the number and tap Call yourself.")
+                    dispatchResult(ok,if(s.tool=="sms_draft")"SMS draft requested. Verify the recipient and message, then tap Send yourself." else "Dialer requested. Verify the number and tap Call yourself.","No compatible app.",true)
                 }
                 "media_next","media_pause","media_resume"->{
-                    val a=ctx.getSystemService(AudioManager::class.java)?:return ToolResult(false,"Media controls unavailable.")
+                    val a=ctx.getSystemService(AudioManager::class.java)?:return fail("Media controls unavailable.")
                     val code=when(s.tool){"media_next"->KeyEvent.KEYCODE_MEDIA_NEXT;"media_pause"->KeyEvent.KEYCODE_MEDIA_PAUSE;else->KeyEvent.KEYCODE_MEDIA_PLAY}
                     a.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN,code));a.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP,code))
-                    ToolResult(true,"Media command dispatched. Player response is not verified.")
+                    ToolResult(Outcome.DISPATCHED,"Media command dispatched. Player response is not verified.")
                 }
                 "internet_settings","hotspot_settings"->{
                     val kind=if(s.tool=="internet_settings")"internet" else "hotspot"
                     val ok=dispatch(ctx,DeviceControls.settingsIntent(kind)) || dispatch(ctx,Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS))
-                    ToolResult(ok,if(ok)"Android settings requested. Change the switch manually." else "Settings unavailable.")
+                    dispatchResult(ok,"Android settings requested. Change the switch manually.","Settings unavailable.",true)
                 }
                 "lock"->{
                     val msg=DeviceControls.lock(ctx)
-                    ToolResult(msg.contains("lock requested"),msg)
+                    if(!msg.contains("lock requested"))fail(msg) else {
+                        val keyguard=ctx.getSystemService(KeyguardManager::class.java)
+                        var locked=keyguard?.isKeyguardLocked==true
+                        repeat(4){if(!locked){delay(100);locked=keyguard?.isKeyguardLocked==true}}
+                        if(locked)ToolResult(Outcome.VERIFIED,"Android reports the screen locked.") else ToolResult(Outcome.DISPATCHED,"Lock requested; locked state not observed.")
+                    }
                 }
-                else->ToolResult(false,"Unsupported action.")
+                else->fail("Unsupported action.")
             }
         } catch(e:kotlinx.coroutines.CancellationException){throw e}
-        catch(e:Exception){ToolResult(false,"Android action failed: ${e.javaClass.simpleName}")}
+        catch(e:Exception){ToolResult(if(s.tool in setOf("battery","time","date"))Outcome.FAILED else Outcome.UNKNOWN,"Android action interrupted: ${e.javaClass.simpleName}. Check device before retrying.")}
     }
 }
