@@ -188,7 +188,15 @@ class MainActivity : ComponentActivity() {
                     Text("Allow on-demand screen text inspection",modifier=Modifier.weight(1f))
                     Switch(checked=screen,onCheckedChange={screen=it;prefs.edit().putBoolean("assist_screen",it).apply();if(!it)ScreenReader.cancel()})
                 }
-                Text("Uses Android assistant-provided view text only when requested. No screenshot, OCR, accessibility service or background capture.",style=MaterialTheme.typography.bodySmall)
+                Text("Native screen text inspection remains local. Vision captures one screenshot only with Android consent.",style=MaterialTheme.typography.bodySmall)
+                HorizontalDivider()
+                Text("Visual intelligence",style=MaterialTheme.typography.titleMedium)
+                val captureStatus by VisionStore.status.collectAsState()
+                Text(captureStatus,style=MaterialTheme.typography.bodySmall)
+                Text("Say ‘scan screen’ over the target app, or capture from here and switch to that app. Approve screen sharing, then review the image before OCR or optional Instabox analysis. Wake listening stops during capture.",style=MaterialTheme.typography.bodySmall)
+                Button(onClick={VisionCapture.request(this@MainActivity)},modifier=Modifier.fillMaxWidth()){Text("Capture screen")}
+                OutlinedButton(onClick={startActivity(Intent(this@MainActivity,VisionReviewActivity::class.java))},modifier=Modifier.fillMaxWidth()){Text("Open Vision review")}
+                OutlinedButton(onClick={stopService(Intent(this@MainActivity,VisionCaptureService::class.java));VisionStore.clear()},modifier=Modifier.fillMaxWidth()){Text("Stop capture / discard")}
                 if(state.planSteps.isNotEmpty()){
                     Text("Pending plan")
                     state.planSteps.forEachIndexed{i,step->Text("${i+1}. $step")}

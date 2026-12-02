@@ -58,7 +58,7 @@ object AiClient {
         require(config.valid())
         val conn = URI(config.url + path).toURL().openConnection() as HttpsURLConnection
         try {
-            conn.instanceFollowRedirects = false; conn.connectTimeout = 4000; conn.readTimeout = 45000
+            conn.instanceFollowRedirects = false; conn.connectTimeout = 4000; conn.readTimeout = if(path=="/v1/vision")100000 else 45000
             conn.setRequestProperty("Authorization", "Bearer " + config.token)
             conn.setRequestProperty("Accept", "application/json")
             if (body != null) {
@@ -78,6 +78,12 @@ object AiClient {
     suspend fun health(config: AiConfig): String {
         val res = request(config, "/v1/health")
         return "Connected · ${res.optString("model", "model")} · multilingual speech ${if (res.optBoolean("speech")) "available" else "off"}"
+    }
+    suspend fun vision(config:AiConfig,jpeg:ByteArray,question:String):String {
+        require(jpeg.size in 16..1000000)
+        require(question.isNotBlank()&&question.length<=500)
+        val payload=JSONObject().put("image",Base64.encodeToString(jpeg,Base64.NO_WRAP)).put("question",question)
+        return request(config,"/v1/vision",payload.toString().toByteArray(Charsets.UTF_8)).getString("reply").trim().take(3000)
     }
     suspend fun plan(config: AiConfig, text: String, context: String): AgentPlan {
         val body=JSONObject().put("text",text.take(1200)).put("context",context.take(500))

@@ -129,7 +129,7 @@ class HydraGlassOverlay(
         network.visibility=View.GONE;line(network,48,8)
         chips.orientation=LinearLayout.HORIZONTAL
         weighted(chips,button("YouTube",{onCommand("open YouTube")}))
-        weighted(chips,button("Read screen",{onCommand("what is on my screen")}))
+        weighted(chips,button("Scan screen",{onCommand("scan screen")}))
         line(chips,top=10)
         val controls=horizontal().apply{gravity=Gravity.CENTER}
         val keyboard=button("⌨",{

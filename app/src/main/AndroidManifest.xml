@@ -7,6 +7,7 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <queries><intent><action android:name="android.speech.RecognitionService"/></intent><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent></queries>
@@ -16,6 +17,9 @@
         <service android:name=".HydraSessionService" android:permission="android.permission.BIND_VOICE_INTERACTION" android:exported="true"/>
         <service android:name=".HydraRecognitionService" android:label="HYDRA command recognition" android:permission="android.permission.BIND_SPEECH_RECOGNITION_SERVICE" android:exported="true"><intent-filter><action android:name="android.speech.RecognitionService"/></intent-filter><meta-data android:name="android.speech" android:resource="@xml/hydra_recognition"/></service>
         <service android:name=".StopTile" android:label="Stop HYDRA" android:icon="@drawable/hydra_mark" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:exported="true"><intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter></service>
+        <activity android:name=".VisionConsentActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@style/HydraCaptureConsent"/>
+        <activity android:name=".VisionReviewActivity" android:exported="false" android:excludeFromRecents="true"/>
+        <service android:name=".VisionCaptureService" android:exported="false" android:foregroundServiceType="mediaProjection"/>
         <service android:name=".VoiceService" android:exported="false" android:foregroundServiceType="microphone" />
         <receiver android:name=".HydraDeviceAdmin" android:exported="true" android:permission="android.permission.BIND_DEVICE_ADMIN" android:label="HYDRA screen lock" android:description="@string/admin_description"><meta-data android:name="android.app.device_admin" android:resource="@xml/device_admin"/><intent-filter><action android:name="android.app.action.DEVICE_ADMIN_ENABLED"/></intent-filter></receiver>
     </application>

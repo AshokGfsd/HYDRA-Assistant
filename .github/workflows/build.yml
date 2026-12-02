@@ -29,17 +29,17 @@ jobs:
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"
           test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
       - name: Test server plan validation
-        run: cd server && python3 -m unittest -v test_agent_policy.py
+        run: cd server && python3 -m unittest -v test_agent_policy.py test_vision_policy.py
       - name: Prepare offline speech model
         run: python3 scripts/setup_model.py
       - name: Test and assemble
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - name: Prepare signed debug APK
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk HYDRA-v0.12-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose HYDRA-v0.12-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk HYDRA-v0.13-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose HYDRA-v0.13-debug.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: HYDRA-APK-v0.12
-          path: HYDRA-v0.12-debug.apk
+          name: HYDRA-APK-v0.13
+          path: HYDRA-v0.13-debug.apk
           if-no-files-found: error
