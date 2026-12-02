@@ -309,7 +309,7 @@ class VoiceService : Service(), RecognitionListener {
     }
     private suspend fun respond(message: String) {
         State.flow.update { it.copy(status = message, response = message) }
-        try { voice?.speak(message) } catch(e: CancellationException){throw e} catch(_:Exception){}
+        try { voice?.speak(message) } catch(e: CancellationException){throw e} catch(e:Exception){State.flow.update{it.copy(voiceError="Voice output failed: ${e.javaClass.simpleName}",voiceStatus="Voice output failed")}}
         resumeListening()
     }
     private fun remoteAudio(pcm: ByteArray) {

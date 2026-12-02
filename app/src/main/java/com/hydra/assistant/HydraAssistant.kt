@@ -118,7 +118,9 @@ class HydraSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { "Command failed: ${e.javaClass.simpleName}" }
-            State.flow.update { it.copy(phase = HydraPhase.IDLE, response = answer, status = answer) }
+            State.flow.update { it.copy(response = answer, status = answer) }
+            val responseVoice=ResponseVoice(ctx)
+            try { responseVoice.speak(answer) } finally { responseVoice.close();State.flow.update{it.copy(phase=HydraPhase.IDLE)} }
         }
     }
     init { setTheme(R.style.HydraGlassSession) }

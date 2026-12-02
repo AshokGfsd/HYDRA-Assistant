@@ -97,7 +97,7 @@ class MainActivity : ComponentActivity() {
             Row(verticalAlignment = Alignment.CenterVertically) { Text("Enable AI conversation", modifier = Modifier.weight(1f)); Switch(checked = enabled, onCheckedChange = { enabled = it }) }
             OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("HTTPS gateway URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = token, onValueChange = { token = it }, label = { Text("Gateway access token") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
-            Text("Choose the recognition engine in Speech recognition settings below. AI conversation is independent of speech recognition.", style = MaterialTheme.typography.bodySmall)
+            Text("Choose the recognition engine in the Voice tab. AI conversation is independent of speech recognition.", style = MaterialTheme.typography.bodySmall)
             Button(enabled = !testing, onClick = {
                 val next = AiConfig(url.trim().trimEnd('/'), token.trim(), enabled, remoteSpeech && enabled)
                 if (enabled && !next.valid()) { result = "Enter an HTTPS URL and access token"; return@Button }
@@ -257,6 +257,38 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    @Composable private fun VoiceOutputCard(appearance:StudioPreferences){
+        val state by State.flow.collectAsState()
+        val scope=rememberCoroutineScope()
+        var testing by remember{mutableStateOf(false)}
+        val audio=getSystemService(android.media.AudioManager::class.java)
+        var volume by remember{mutableIntStateOf(audio?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)?:0)}
+        LaunchedEffect(Unit){while(true){volume=audio?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)?:0;delay(1500)}}
+        Card(Modifier.fillMaxWidth()){
+            Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                Text("Voice output",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Column(Modifier.weight(1f)){Text("Spoken replies");Text("Uses your phone's media audio",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+                    Switch(checked=appearance.voice,onCheckedChange={StudioAppearance.set(this@MainActivity,appearance.copy(voice=it))})
+                }
+                Text("Media volume · $volume / ${audio?.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)?:0}",style=MaterialTheme.typography.bodySmall)
+                Text(state.voiceStatus,style=MaterialTheme.typography.bodySmall,color=if(state.voiceError.isNotBlank())MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                if(state.listening)Text("Stop Hey Hydra before testing output to avoid microphone feedback.",style=MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    listOf("English" to "Hello. HYDRA voice output is ready.","Tamil" to "வணக்கம். ஹைட்ரா குரல் சோதனை.").forEach{(label,text)->
+                        OutlinedButton(enabled=!testing&&!state.listening&&appearance.voice&&!state.execution.active&&state.phase==HydraPhase.IDLE,onClick={
+                            testing=true
+                            scope.launch{
+                                val player=ResponseVoice(this@MainActivity)
+                                try{player.speak(text)}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){State.flow.update{it.copy(voiceStatus="Voice test failed",voiceError=e.javaClass.simpleName)}}finally{player.close();testing=false;State.flow.update{it.copy(phase=HydraPhase.IDLE)}}
+                            }
+                        },modifier=Modifier.weight(1f).heightIn(min=48.dp)){Text(if(testing)"Testing…" else "Test $label")}
+                    }
+                }
+                OutlinedButton(onClick={runCatching{startActivity(Intent("com.android.settings.TTS_SETTINGS"))}.onFailure{runCatching{startActivity(Intent(Settings.ACTION_SETTINGS))}}},modifier=Modifier.fillMaxWidth()){Text("Android text-to-speech settings")}
+            }
+        }
+    }
     @Composable private fun Dashboard(appearance:StudioPreferences) {
         val state by State.flow.collectAsState()
         val scope=rememberCoroutineScope()
@@ -295,13 +327,13 @@ class MainActivity : ComponentActivity() {
                             0->{
                                 Column(verticalArrangement=Arrangement.spacedBy(5.dp)){
                                     Text("HYDRA / WORKSPACE",fontSize=10.sp,letterSpacing=2.sp,color=Color(theme.muted))
-                                    Text("Less tapping.\nMore living.",fontSize=37.sp,lineHeight=40.sp,fontWeight=FontWeight.Normal,letterSpacing=(-1.6).sp)
-                                    Text("Your personal intelligence, always within reach.",style=MaterialTheme.typography.bodyMedium,color=Color(theme.muted))
+                                    Text("Your command center",fontSize=30.sp,lineHeight=34.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-1).sp)
+                                    Text("Voice, intelligence and device tools in one place.",style=MaterialTheme.typography.bodyMedium,color=Color(theme.muted))
                                 }
                                 Surface(shape=RoundedCornerShape(30.dp),color=Color(theme.surface),border=androidx.compose.foundation.BorderStroke(1.dp,Color(theme.accent).copy(alpha=.21f))){
                                     Column(Modifier.fillMaxWidth().background(Brush.radialGradient(listOf(Color(theme.deep).copy(alpha=.28f),Color(theme.surface)))).padding(18.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(9.dp)){
                                         Text(if(state.ready)"● MICROPHONE READY" else if(state.suspended)"○ MIC PAUSED" else if(state.listening)"○ STARTING VOICE ENGINE" else "○ WAKE SERVICE OFF",color=Color(theme.accent),fontSize=10.sp,letterSpacing=1.25.sp)
-                                        AndroidView(factory={StudioCoreView(it).apply{setOnClickListener{HydraAssistantService.openManual()}}},update={v->v.active(true);v.update(appearance,if(state.overlayVisible)AssistantState() else state)},modifier=Modifier.fillMaxWidth().height(210.dp))
+                                        AndroidView(factory={StudioCoreView(it).apply{setOnClickListener{HydraAssistantService.openManual()}}},update={v->v.active(true);v.update(appearance,if(state.overlayVisible)AssistantState() else state)},modifier=Modifier.fillMaxWidth().height(164.dp))
                                         Text(if(state.phase==HydraPhase.IDLE)"What's on your mind?" else state.phase.name.lowercase().replaceFirstChar{it.uppercase()}+"…",style=MaterialTheme.typography.headlineSmall,textAlign=TextAlign.Center)
                                         Text(state.status,style=MaterialTheme.typography.bodyMedium,color=Color(theme.muted),textAlign=TextAlign.Center)
                                         if(state.sessionError.isNotBlank())Text(state.sessionError,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
@@ -315,8 +347,15 @@ class MainActivity : ComponentActivity() {
                                         Card(Modifier.weight(1f).clickable{tab=destination}){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text(if(destination==1)"≋" else "◇",color=Color(theme.accent),fontSize=24.sp);Text(name,fontWeight=FontWeight.Medium);Text("Manage →",color=Color(theme.muted),style=MaterialTheme.typography.bodySmall)}}
                                     }
                                 }
-                                if(!defaultAssistant)OutlinedButton(onClick={selectAssistant()},modifier=Modifier.fillMaxWidth()){Text("Set HYDRA as default assistant")}
-                                AppearanceCard(appearance)
+                                if(!defaultAssistant)OutlinedButton(onClick={selectAssistant()},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Set HYDRA as default assistant")}
+                                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                    listOf("ASSISTANT" to if(defaultAssistant)"Selected" else "Setup needed","VOICE OUTPUT" to if(appearance.voice)"Enabled" else "Muted").forEach{(label,value)->
+                                        Surface(modifier=Modifier.weight(1f),shape=RoundedCornerShape(18.dp),color=Color(theme.surface)){
+                                            Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){Text(label,fontSize=10.sp,letterSpacing=1.sp,color=Color(theme.muted));Text(value,fontWeight=FontWeight.SemiBold,fontSize=14.sp)}
+                                        }
+                                    }
+                                }
+                                VoiceOutputCard(appearance)
                             }
                             1->{
                                 Text("Voice & listening",style=MaterialTheme.typography.headlineLarge)
@@ -338,6 +377,7 @@ class MainActivity : ComponentActivity() {
 
                                     Button(onClick={if(state.listening)VoiceService.stopAll(this@MainActivity)else startVoice()},modifier=Modifier.fillMaxWidth()){Text(if(state.listening)"Disable Hey Hydra" else "Enable Hey Hydra")}
                                 }}
+                                VoiceOutputCard(appearance)
                                 SpeechSettingsCard()
                             }
                             2->{

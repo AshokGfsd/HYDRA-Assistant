@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import kotlinx.coroutines.*
@@ -12,72 +13,105 @@ import kotlinx.coroutines.flow.update
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Locale
 import java.util.UUID
 
-/** Synthesize locally, then meter the actual PCM at the playback position. */
+/** Local speech output. Preserve real PCM animation, fall back to native TTS before playback. */
 class ResponseVoice(private val ctx: Context) {
-    private var ready=false
     private var closed=false
     private var engine:TextToSpeech?=null
-    private var synthesis:CompletableDeferred<Boolean>?=null
-    private var utterance=""
+    private var operation:CompletableDeferred<Boolean>?=null
     private var player:MediaPlayer?=null
     private val init=CompletableDeferred<Boolean>()
-    init {
-        engine=TextToSpeech(ctx){ code ->
-            ready=code==TextToSpeech.SUCCESS&&!closed
-            init.complete(ready)
-        }
+    init { engine=TextToSpeech(ctx){code->init.complete(code==TextToSpeech.SUCCESS&&!closed)} }
+    private fun status(message:String,failure:Boolean=false):Boolean{
+        State.flow.update{it.copy(voiceStatus=message,voiceError=if(failure)message else "")}
+        return !failure
     }
-    suspend fun speak(text:String):Boolean {
+    private fun enabled()=StudioAppearance.flow.value.voice
+    private fun listener(id:String,done:CompletableDeferred<Boolean>)=object:UtteranceProgressListener(){
+        override fun onStart(utteranceId:String?){}
+        override fun onDone(utteranceId:String?){if(utteranceId==id)done.complete(true)}
+        @Deprecated("Deprecated in Android") override fun onError(utteranceId:String?){if(utteranceId==id)done.complete(false)}
+        override fun onError(utteranceId:String?,errorCode:Int){if(utteranceId==id)done.complete(false)}
+    }
+    private suspend fun direct(tts:TextToSpeech,text:String):Boolean{
+        val id=UUID.randomUUID().toString()
+        val done=CompletableDeferred<Boolean>()
+        operation=done
+        tts.setOnUtteranceProgressListener(listener(id,done))
+        State.flow.update{it.copy(phase=HydraPhase.SPEAKING,micLevel=0f,bands=List(8){0f})}
+        status("Speaking · native TTS fallback")
+        val params=Bundle().apply{putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME,1f)}
+        if(tts.speak(text,TextToSpeech.QUEUE_FLUSH,params,id)!=TextToSpeech.SUCCESS)return status("Android TTS could not start.",true)
+        val ok=withTimeoutOrNull(90000){
+            while(!done.isCompleted){if(!enabled()||closed)return@withTimeoutOrNull false;delay(50)}
+            done.await()
+        }==true
+        return if(ok)status("Voice output completed · native TTS") else if(!enabled()){status("Voice responses muted");false}else status("Native TTS did not finish. Check the speech engine and media volume.",true)
+    }
+    suspend fun speak(text:String):Boolean{
         StudioAppearance.initialize(ctx)
-        if(!StudioAppearance.flow.value.voice)return false
-        if(closed||!withTimeoutOrNull(3000){init.await()}.orFalse())return false
-        val tts=engine?:return false
-        val tamil=text.any{it in '\u0B80'..'\u0BFF'}
-        val language=if(tamil)"ta" else "en"
-        val voice=tts.voices?.filter{it.locale.language==language&&!it.isNetworkConnectionRequired}
-            ?.sortedByDescending{it.locale.country=="IN"}?.firstOrNull()?:return false
-        if(tts.setVoice(voice)!=TextToSpeech.SUCCESS)return false
+        if(!enabled()){status("Voice responses muted");return false}
+        if(text.isBlank())return false
+        if(closed||withTimeoutOrNull(8000){init.await()}!=true)return status("Text-to-speech not ready. Install or enable an Android TTS engine.",true)
+        val tts=engine?:return status("Text-to-speech unavailable.",true)
+        val language=if(text.any{it in '\u0B80'..'\u0BFF'})"ta" else "en"
+        val locale=Locale(language,"IN")
+        val voice=runCatching{tts.voices?.filter{it.locale.language==language&&!it.isNetworkConnectionRequired&&!it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)}?.sortedByDescending{it.locale.country=="IN"}?.firstOrNull()}.getOrNull()
+        val voiceReady=if(voice!=null)tts.setVoice(voice)==TextToSpeech.SUCCESS else {
+            val result=tts.setLanguage(locale)
+            result>=TextToSpeech.LANG_AVAILABLE && tts.voice?.let{it.locale.language==language&&!it.isNetworkConnectionRequired&&!it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)}==true
+        }
+        if(!voiceReady)return status("Install an offline ${if(language=="ta")"Tamil" else "English"} text-to-speech voice in Android settings.",true)
+        val attributes=AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+        tts.setAudioAttributes(attributes)
+        val audio=ctx.getSystemService(AudioManager::class.java)?:return status("Android audio service unavailable.",true)
+        if(audio.getStreamVolume(AudioManager.STREAM_MUSIC)==0)return status("Media volume is zero. Increase media volume and test again.",true)
         val file=File(ctx.cacheDir,"hydra-response-${UUID.randomUUID()}.wav")
         val id=UUID.randomUUID().toString()
-        utterance=id
         val done=CompletableDeferred<Boolean>()
-        synthesis=done
-        val attributes=AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
-        val audio=ctx.getSystemService(AudioManager::class.java)
+        operation=done
+        val completion=CompletableDeferred<Boolean>()
         var focus:AudioFocusRequest?=null
         var mp:MediaPlayer?=null
-        try {
-            tts.setOnUtteranceProgressListener(object:UtteranceProgressListener(){
-                override fun onStart(utteranceId:String?){}
-                override fun onDone(utteranceId:String?){if(utteranceId==id)done.complete(true)}
-                @Deprecated("Deprecated in Android") override fun onError(utteranceId:String?){if(utteranceId==id)done.complete(false)}
-            })
-            if(tts.synthesizeToFile(text.take(1000),android.os.Bundle(),file,id)!=TextToSpeech.SUCCESS)return false
-            if(withTimeoutOrNull(12000){done.await()}!=true || !file.isFile)return false
-            val pcm=withContext(Dispatchers.IO){runCatching{WavData.read(file)}.getOrNull()}
-            val meter=AudioSpectrum()
-            val frame=ShortArray(1024)
-            val completion=CompletableDeferred<Boolean>()
+        var started=false
+        var focusLost=false
+        try{
             val request=AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attributes)
-                .setOnAudioFocusChangeListener{change->if(change==AudioManager.AUDIOFOCUS_LOSS||change==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)completion.complete(false)}.build()
-            if(audio?.requestAudioFocus(request)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED)return false
+                .setOnAudioFocusChangeListener{change->if(change==AudioManager.AUDIOFOCUS_LOSS||change==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT){focusLost=true;completion.complete(false);operation?.complete(false)}}.build()
+            if(audio.requestAudioFocus(request)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED)return status("Audio focus denied. Bring HYDRA to the foreground and retry.",true)
             focus=request
-            val media=MediaPlayer();mp=media;player=media
-            media.setAudioAttributes(attributes);media.setDataSource(file.absolutePath)
-            media.setOnCompletionListener{completion.complete(true)}
-            media.setOnErrorListener{_,_,_->completion.complete(false);true}
+            status("Preparing voice output")
+            tts.setOnUtteranceProgressListener(listener(id,done))
+            val content=text.take(1000)
+            val synthesized=tts.synthesizeToFile(content,Bundle(),file,id)==TextToSpeech.SUCCESS && withTimeoutOrNull(12000){done.await()}==true && file.length()>44
+            if(focusLost||closed||!enabled())return status("Voice output interrupted",true)
+            if(!synthesized){tts.stop();return direct(tts,content)}
+            val pcm=withContext(Dispatchers.IO){runCatching{WavData.read(file)}.getOrNull()}
+            val meter=AudioSpectrum();val frame=ShortArray(1024)
             val prepared=CompletableDeferred<Boolean>()
-            media.setOnPreparedListener{prepared.complete(true)}
-            media.prepareAsync()
-            if(withTimeoutOrNull(4000){prepared.await()}!=true||completion.isCompleted)return false
+            val media=MediaPlayer();mp=media;player=media
+            val playable=try{
+                media.setAudioAttributes(attributes);media.setDataSource(file.absolutePath)
+                media.setOnCompletionListener{completion.complete(true)}
+                media.setOnErrorListener{_,_,_->prepared.complete(false);completion.complete(false);true}
+                media.setOnPreparedListener{prepared.complete(true)}
+                media.prepareAsync()
+                withTimeoutOrNull(4000){prepared.await()}==true&&!completion.isCompleted
+            }catch(e:CancellationException){throw e}catch(_:Exception){false}
+            if(!playable){
+                runCatching{media.release()};mp=null;player=null
+                if(focusLost||closed||!enabled())return status("Voice output interrupted",true)
+                return direct(tts,content)
+            }
+            if(!enabled()||closed||focusLost)return false
             State.flow.update{it.copy(phase=HydraPhase.SPEAKING,micLevel=0f,bands=List(8){0f})}
-            if(!StudioAppearance.flow.value.voice)return false
-            media.start()
-            return withTimeoutOrNull(90000){
+            status("Speaking · media audio")
+            media.setVolume(1f,1f);media.start();started=true
+            val ok=withTimeoutOrNull(90000){
                 while(!completion.isCompleted){
-                    if(!StudioAppearance.flow.value.voice)return@withTimeoutOrNull false
+                    if(!enabled()||closed)return@withTimeoutOrNull false
                     if(pcm!=null&&State.flow.value.overlayVisible){
                         val n=pcm.frameAt(media.currentPosition,frame)
                         val spectrum=meter.analyze(frame,n,pcm.rate)
@@ -86,17 +120,19 @@ class ResponseVoice(private val ctx: Context) {
                     delay(40)
                 }
                 completion.await()
-            }?:false
+            }==true
+            return if(ok)status("Voice output completed") else if(!enabled()){status("Voice responses muted");false}else status("Playback interrupted. Check media volume and audio output.",true)
+        }catch(e:CancellationException){throw e}catch(e:Exception){
+            return status(if(started)"Voice playback failed." else "Could not prepare speech: ${e.javaClass.simpleName}",true)
         }finally{
-            tts.stop();synthesis=null;player=null
+            runCatching{tts.stop()};operation=null;player=null
             mp?.let{runCatching{it.release()}}
-            focus?.let{audio?.abandonAudioFocusRequest(it)}
+            focus?.let{runCatching{audio.abandonAudioFocusRequest(it)}}
             file.delete()
             State.flow.update{it.copy(micLevel=0f,bands=List(8){0f})}
         }
     }
-    fun close(){closed=true;init.complete(false);synthesis?.complete(false);runCatching{engine?.stop()};runCatching{engine?.shutdown()};engine=null;player=null}
-    private fun Boolean?.orFalse()=this==true
+    fun close(){closed=true;init.complete(false);operation?.complete(false);runCatching{player?.release()};player=null;runCatching{engine?.stop()};runCatching{engine?.shutdown()};engine=null}
 }
 private data class WavData(val bytes:ByteArray,val offset:Int,val length:Int,val rate:Int,val channels:Int){
     fun frameAt(ms:Int,out:ShortArray):Int{
