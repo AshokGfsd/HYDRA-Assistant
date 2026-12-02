@@ -14,6 +14,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -64,10 +68,10 @@ class MainActivity : ComponentActivity() {
         var screenOffVoice by remember { mutableStateOf(prefs.getBoolean("screen_off_voice", false)) }
         var defaultAssistant by remember { mutableStateOf(HydraAssistantService.selected(this)) }
         var lockedData by remember { mutableStateOf(prefs.getBoolean("locked_data", false)) }
-        LaunchedEffect(Unit) { while (true) { shizuku = ShizukuControls.granted(); adminActive = DeviceControls.adminActive(this@MainActivity); defaultAssistant = HydraAssistantService.selected(this@MainActivity); delay(3000) } }
+        LaunchedEffect(Unit) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { while (true) { shizuku = ShizukuControls.granted(); adminActive = DeviceControls.adminActive(this@MainActivity); defaultAssistant = HydraAssistantService.selected(this@MainActivity); delay(3000) } } }
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().background(Color(0xFF10131B)).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("HYDRA / 04", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                Row(verticalAlignment = Alignment.CenterVertically) { Image(painterResource(R.drawable.hydra_mark), contentDescription = "HYDRA logo", modifier = Modifier.size(48.dp)); Spacer(Modifier.width(8.dp)); Text("HYDRA / 04", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) }
                 Text("Your voice.\nYour device.", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                 Text("OFFLINE PERSONAL ASSISTANT", style = MaterialTheme.typography.labelMedium)
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
@@ -75,6 +79,7 @@ class MainActivity : ComponentActivity() {
                         Text(if (state.ready) "● MICROPHONE READY" else if (state.suspended) "○ BATTERY SAVER · MIC PAUSED" else if (state.listening) "○ LOADING VOICE MODEL" else "○ SERVICE OFF", color = if (state.listening) Color(0xFF8EE1AA) else Color(0xFFAAB5C9), fontWeight = FontWeight.SemiBold)
                         Text("Hey Hydra", style = MaterialTheme.typography.headlineMedium)
                         Text(state.status)
+                        if (state.response.isNotBlank() && state.response != state.status) Text(state.response, color = MaterialTheme.colorScheme.primary)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Live voice diagnostics", modifier = Modifier.weight(1f))
                             Switch(checked = state.diagnostics, onCheckedChange = { enabled -> State.flow.update { it.copy(diagnostics = enabled, preview = "") } })

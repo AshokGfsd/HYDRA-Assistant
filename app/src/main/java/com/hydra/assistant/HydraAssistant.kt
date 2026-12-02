@@ -21,12 +21,13 @@ import android.view.View
 import android.widget.*
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collect
 
 class HydraAssistantService : VoiceInteractionService() {
     companion object {
         private var active: HydraAssistantService? = null
         fun selected(context: Context): Boolean = runCatching {
-            isActiveService(context, ComponentName(context, HydraAssistantService::class.java))
+            VoiceInteractionService.isActiveService(context, ComponentName(context, HydraAssistantService::class.java))
         }.getOrDefault(false)
         fun openOverlay() {
             val service = active ?: return
@@ -92,7 +93,7 @@ class HydraSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
         watcher?.cancel()
         watcher = scope.launch { State.flow.collect { state ->
             status?.text = state.status
-            last?.text = if (state.heard.isBlank()) "What can I do for you?" else state.heard
+            last?.text = state.response.ifBlank { if (state.heard.isBlank()) "What can I do for you?" else state.heard }
         } }
         if (args?.getBoolean("fromWake") != true) startMic()
     }

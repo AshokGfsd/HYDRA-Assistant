@@ -35,6 +35,7 @@ class VoiceService : Service(), RecognitionListener {
     private var registered = false
     private var onDemand = false
     private var idleJob: Job? = null
+    private var loadTimeout: Job? = null
     private var armPending = false
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -58,12 +59,14 @@ class VoiceService : Service(), RecognitionListener {
             if (speech?.startListening(this) != true) error("Microphone unavailable")
             recording = true
             State.flow.update { it.copy(ready = true, suspended = false, status = "Listening · say Hey Hydra") }
+            loadTimeout?.cancel(); loadTimeout = null
             if (armPending || onDemand) arm(false)
         } catch (e: Exception) { fail("Voice engine: ${e.message}") }
     }
     private fun arm(showOverlay: Boolean) {
         if (dead || busy) return
         if (!recording) { armPending = true; return }
+        State.flow.update { it.copy(response = "", heard = "") }
         armPending = false; wakeUntil = SystemClock.elapsedRealtime() + 15000
         State.status("Wake word detected · what can I do?")
         if (showOverlay) HydraAssistantService.openOverlay()
@@ -93,7 +96,8 @@ class VoiceService : Service(), RecognitionListener {
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stop).build()
         try { startForeground(11, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) }
         catch (e: Exception) { State.status("Cannot start microphone: ${e.javaClass.simpleName}"); stopSelf(); return START_NOT_STICKY }
-        State.flow.update { it.copy(listening = true, onDemand = onDemand, suspended = false, ready = false, preview = "", status = "Loading offline voice model…") }
+        State.flow.update { it.copy(listening = true, onDemand = onDemand, suspended = false, ready = false, preview = "", response = "", heard = "", status = "Loading offline voice model…") }
+        loadTimeout = scope.launch { delay(60000); if (!recording && (onDemand || model == null)) fail("Voice startup timed out") }
         try {
             ContextCompat.registerReceiver(this, screenReceiver, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF) }, ContextCompat.RECEIVER_NOT_EXPORTED)
             registered = true
@@ -132,7 +136,7 @@ class VoiceService : Service(), RecognitionListener {
         if (recording) State.status("Listening · say Hey Hydra")
     }
     private fun respond(message: String) {
-        State.status(message)
+        State.flow.update { it.copy(status = message, response = message) }
         if (ttsReady && tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "hydra_response") == TextToSpeech.SUCCESS) {
             resumeJob = scope.launch { delay(20000); tts?.stop(); resumeListening() }
         } else resumeListening()
@@ -155,7 +159,7 @@ class VoiceService : Service(), RecognitionListener {
     private fun execute(text: String, action: suspend () -> String) {
         wakeUntil = 0; idleJob?.cancel(); busy = true; speech?.setPause(true)
         HydraAssistantService.openOverlay()
-        State.flow.update { it.copy(heard = text, status = "Executing command…") }
+        State.flow.update { it.copy(heard = text, response = "", status = "Executing command…") }
         scope.launch { respond(action()) }
     }
     override fun onPartialResult(hypothesis: String?) {
