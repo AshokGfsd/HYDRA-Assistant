@@ -52,6 +52,7 @@ object CommandParser {
         }
         addAll(toList().filter { it.startsWith("hey assistant ") }.map { it.replaceFirst("hey assistant", "hey hydra") })
     }.distinct()
+    fun isExactWake(input: String): Boolean = input.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ") in setOf("hey hydra", "hey assistant")
     fun wakePhrases(): List<String> = voicePhrases().filter { it == "[unk]" || it == "hey hydra" || it.startsWith("hey hydra ") || it == "hey assistant" || it.startsWith("hey assistant ") }
     private val natural = mapOf("lock my phone" to "activate code a", "lock screen" to "activate code a", "turn on mobile data" to "activate code b", "turn off mobile data" to "deactivate code b", "turn on hotspot" to "activate code c", "turn off hotspot" to "deactivate code c", "turn on mobile data and hotspot" to "activate code b and c")
     private val queries = listOf("what time is it", "what is the date", "battery level", "what can you do")

@@ -23,6 +23,12 @@ class CommandParserTest {
         assertEquals(Heard.Query("battery level"), CommandParser.parse("Hey Hydra battery level"))
         assertEquals(Heard.Ignore, CommandParser.parse("lock my phone"))
     }
+    @Test fun interimWakeDoesNotAcceptCommands() {
+        assertTrue(CommandParser.isExactWake("Hey Hydra"))
+        assertFalse(CommandParser.isExactWake("hey hydra lock my phone"))
+        assertFalse(CommandParser.isExactWake("hydra"))
+        assertEquals(Heard.Ignore, CommandParser.parse("lock my phone"))
+    }
     @Test fun idleGrammarRequiresWakePrefix() {
         val phrases = CommandParser.wakePhrases()
         assertTrue(phrases.contains("hey hydra"))

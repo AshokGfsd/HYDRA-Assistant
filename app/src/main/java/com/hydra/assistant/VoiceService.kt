@@ -22,6 +22,12 @@ import org.vosk.android.StorageService
 import java.util.Locale
 
 class VoiceService : Service(), RecognitionListener {
+    companion object {
+        fun wakeEnabled(context: Context) = context.getSharedPreferences("hydra", 0).getBoolean("wake_enabled", false)
+        fun setWakeEnabled(context: Context, enabled: Boolean) { context.getSharedPreferences("hydra", 0).edit().putBoolean("wake_enabled", enabled).apply() }
+        fun stopAll(context: Context) { setWakeEnabled(context, false); context.stopService(Intent(context, VoiceService::class.java)); HydraSession.dismiss(); State.status("HYDRA stopped") }
+    }
+    private var partialWake = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var speech: MeteredSpeech? = null
     private var model: Model? = null
@@ -37,7 +43,7 @@ class VoiceService : Service(), RecognitionListener {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (dead) return
             if (intent?.action == Intent.ACTION_SCREEN_OFF && !screenOffAllowed()) {
-                wakeUntil = 0L; armPending = false; idleJob?.cancel()
+                wakeUntil = 0L; armPending = false; partialWake = false; idleJob?.cancel()
                 State.flow.update { it.copy(armed = false, micLevel = 0f, liveText = "") }
                 if (onDemand) { stopSelf(); return }
                 if (recording) { recording = false; speech?.stop() }
@@ -66,7 +72,10 @@ class VoiceService : Service(), RecognitionListener {
         State.flow.update { it.copy(armed = true, liveText = "", response = "", heard = "", status = if (showOverlay) "Wake word detected · what can I do?" else "Listening · what can I do?") }
         armPending = false; wakeUntil = SystemClock.elapsedRealtime() + 15000
         speech?.setCommandMode(true)
-        if (showOverlay) HydraAssistantService.openOverlay()
+        if (showOverlay) {
+            State.flow.update { it.copy(wakeCount = it.wakeCount + 1) }
+            HydraAssistantService.openOverlay()
+        }
         idleJob?.cancel(); idleJob = scope.launch {
             delay(15000); wakeUntil = 0L
             State.flow.update { it.copy(armed = false, liveText = "", micLevel = 0f) }; speech?.setCommandMode(false)
@@ -80,11 +89,23 @@ class VoiceService : Service(), RecognitionListener {
     private var resumeJob: Job? = null
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == "STOP") { State.status("HYDRA stopped"); HydraSession.dismiss(); stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == "STOP") { setWakeEnabled(this, false); State.status("HYDRA stopped"); HydraSession.dismiss(); stopSelf(); return START_NOT_STICKY }
+        if (started && intent?.action == "MANUAL") {
+            if (!busy && recording) {
+                val text = intent.getStringExtra("request").orEmpty()
+                when (val request = CommandParser.parse(text, true)) {
+                    is Heard.Execute -> execute(text) { Executor.run(this, request.command) }
+                    is Heard.Query -> execute(text) { LocalRequests.answer(this, request.kind) }
+                    Heard.Stop -> stopAll(this)
+                    else -> State.status("Unsupported command")
+                }
+            } else State.status("Voice engine busy or not ready")
+            return START_NOT_STICKY
+        }
         if (started) { if (intent?.action == "ARM") arm(false); if (intent?.action == "DISARM") { wakeUntil = 0L; idleJob?.cancel(); speech?.setCommandMode(false); State.flow.update { it.copy(armed = false, liveText = "", micLevel = 0f) } }; return START_NOT_STICKY }
         started = true
-        onDemand = intent?.action == "ARM"
-        armPending = onDemand
+        onDemand = intent?.action == "ARM" && !wakeEnabled(this)
+        armPending = intent?.action == "ARM"
         val nm = requireNotNull(getSystemService(NotificationManager::class.java))
         nm.createNotificationChannel(NotificationChannel("hydra_listen", "Assistant listening", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -141,14 +162,15 @@ class VoiceService : Service(), RecognitionListener {
     override fun onResult(hypothesis: String?) {
         if (dead || busy || !recording) return
         val text = runCatching { JSONObject(hypothesis ?: "{}").optString("text") }.getOrDefault("")
+        partialWake = false
         if (text.isBlank()) return
         State.flow.update { it.copy(preview = if (it.diagnostics) text else "") }
         val armed = SystemClock.elapsedRealtime() < wakeUntil
         when (val heard = CommandParser.parse(text, armed)) {
             Heard.Ignore -> Unit // Never keep unrelated conversation.
             Heard.Wake -> arm(true)
-            Heard.Invalid -> { if (armed) { State.flow.update { it.copy(liveText = "", status = "I did not understand. Try again.") }; arm(false) } else State.status("Command not recognized · say Hey Hydra again") }
-            Heard.Stop -> { State.status("HYDRA stopped"); HydraSession.dismiss(); stopSelf() }
+            Heard.Invalid -> { if (armed) { State.flow.update { it.copy(liveText = "", status = "I did not understand. Try again.") } } else State.status("Command not recognized · say Hey Hydra again") }
+            Heard.Stop -> { setWakeEnabled(this, false); State.status("HYDRA stopped"); HydraSession.dismiss(); stopSelf() }
             is Heard.Query -> execute(text) { LocalRequests.answer(this@VoiceService, heard.kind) }
             is Heard.Execute -> execute(text) { Executor.run(this@VoiceService, heard.command) }
         }
@@ -160,10 +182,15 @@ class VoiceService : Service(), RecognitionListener {
         scope.launch { try { respond(action()) } catch (e: CancellationException) { throw e } catch (e: Exception) { respond("Command failed: ${e.javaClass.simpleName}") } }
     }
     override fun onPartialResult(hypothesis: String?) {
-        if (dead || busy || !recording || (!State.flow.value.diagnostics && !State.flow.value.armed)) return
+        if (dead || busy || !recording) return
         val partial = runCatching { JSONObject(hypothesis ?: "{}").optString("partial") }.getOrDefault("")
-        if (partial.isNotBlank()) State.flow.update { it.copy(preview = if (it.diagnostics) partial else "", liveText = if (it.armed && it.overlayVisible) partial else "") }
-        // Diagnostics only: partial text cannot trigger actions.
+        if (!State.flow.value.armed && !partialWake && CommandParser.isExactWake(partial)) {
+            // An interim exact wake can show the panel, but cannot arm or execute a device action.
+            partialWake = true
+            HydraAssistantService.openOverlay()
+        }
+        if (partial.isNotBlank() && (State.flow.value.diagnostics || State.flow.value.armed)) State.flow.update { it.copy(preview = if (it.diagnostics) partial else "", liveText = if (it.armed && it.overlayVisible) partial else "") }
+        // Partial text may show the assistant only; actions require a final result.
     }
     override fun onFinalResult(hypothesis: String?) { /* Don't execute after stopping. */ }
     override fun onError(exception: Exception?) { if (!dead && recording) fail("Microphone error: ${exception?.message}") }

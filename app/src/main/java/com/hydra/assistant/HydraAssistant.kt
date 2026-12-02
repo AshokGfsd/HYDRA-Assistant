@@ -30,15 +30,24 @@ class HydraAssistantService : VoiceInteractionService() {
         fun selected(context: Context): Boolean = runCatching {
             VoiceInteractionService.isActiveService(context, ComponentName(context, HydraAssistantService::class.java))
         }.getOrDefault(false)
+        fun bound() = active != null
         fun openOverlay() {
             if (HydraSession.visible()) return
-            val service = active ?: return
-            if (!selected(service)) return
+            val service = active
+            if (service == null || !selected(service)) { State.flow.update { it.copy(sessionError = "Select HYDRA as default assistant, then reopen the app") }; return }
             runCatching { service.showSession(Bundle().apply { putBoolean("fromWake", true) }, 0) }
+                .onSuccess { State.flow.update { it.copy(sessionError = "") } }
+                .onFailure { State.flow.update { state -> state.copy(sessionError = "Overlay unavailable: ${it.javaClass.simpleName}") } }
         }
     }
-    override fun onReady() { super.onReady(); active = this }
-    override fun onShutdown() { if (active === this) active = null; super.onShutdown() }
+    override fun onReady() {
+        super.onReady(); active = this
+        if (VoiceService.wakeEnabled(this) && !State.flow.value.listening && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            runCatching { ContextCompat.startForegroundService(this, Intent(this, VoiceService::class.java)) }
+                .onFailure { State.flow.update { state -> state.copy(sessionError = "Open HYDRA and tap Enable Hey Hydra") } }
+        }
+    }
+    override fun onShutdown() { if (active === this) { active = null; stopService(Intent(this, VoiceService::class.java)) }; super.onShutdown() }
     override fun onDestroy() { if (active === this) active = null; super.onDestroy() }
 }
 
@@ -54,7 +63,7 @@ class HydraSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var watcher: Job? = null
-    private var hud: HydraHud? = null
+    private var hud: HydraGlassOverlay? = null
     private var actionJob: Job? = null
     private fun startMic() {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -70,8 +79,11 @@ class HydraSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
         if (request !is Heard.Execute && request !is Heard.Query && request != Heard.Stop) {
             State.status("Unsupported command. Try lock my phone or battery level."); return
         }
-        ctx.stopService(Intent(ctx, VoiceService::class.java))
-        if (request == Heard.Stop) { State.status("HYDRA stopped"); hide(); return }
+        if (request == Heard.Stop) { VoiceService.stopAll(ctx); hide(); return }
+        if (State.flow.value.listening) {
+            runCatching { ctx.startService(Intent(ctx, VoiceService::class.java).setAction("MANUAL").putExtra("request", text)) }.onFailure { State.status("Could not send command") }
+            return
+        }
         State.flow.update { it.copy(armed = false, liveText = "", response = "", heard = text, status = "Executing command…") }
         actionJob = scope.launch {
             val answer = try {
@@ -85,16 +97,17 @@ class HydraSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
             State.flow.update { it.copy(response = answer, status = answer) }
         }
     }
+    init { setTheme(R.style.HydraGlassSession) }
     override fun onCreate() {
         super.onCreate()
         setDisabledShowContext(SHOW_WITH_ASSIST or SHOW_WITH_SCREENSHOT)
     }
     override fun onCreateContentView(): View {
-        val view = HydraHud(ctx, onSpeak = { startMic() }, onCommand = { manual(it) }, onSettings = {
+        val view = HydraGlassOverlay(ctx, onSpeak = { startMic() }, onCommand = { manual(it) }, onSettings = {
             runCatching { startAssistantActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             hide()
         }, onClose = { hide() }, onStop = {
-            actionJob?.cancel(); ctx.stopService(Intent(ctx, VoiceService::class.java)); State.status("HYDRA stopped"); hide()
+            actionJob?.cancel(); VoiceService.stopAll(ctx); hide()
         })
         hud = view
         return view
@@ -102,7 +115,13 @@ class HydraSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
         current = this
-        window?.window?.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+        window?.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0f)
+            statusBarColor = Color.TRANSPARENT; navigationBarColor = Color.TRANSPARENT
+            setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+        }
         State.flow.update { it.copy(overlayVisible = true) }
         watcher?.cancel()
         watcher = scope.launch { State.flow.collect { state -> hud?.render(state) } }
@@ -137,9 +156,7 @@ class StopTile : TileService() {
     override fun onStartListening() { super.onStartListening(); qsTile?.apply { state = if (State.flow.value.listening) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE; updateTile() } }
     override fun onClick() {
         super.onClick()
-        stopService(Intent(this, VoiceService::class.java))
-        HydraSession.dismiss()
-        State.status("HYDRA stopped")
+        VoiceService.stopAll(this)
         qsTile?.apply { state = Tile.STATE_INACTIVE; updateTile() }
     }
 }

@@ -25,7 +25,6 @@ class MeteredSpeech(private val model: Model) {
     private var thread: Thread? = null
     private var recorder: AudioRecord? = null
     private val rate = 16000
-    private val idleGrammar = JSONArray(CommandParser.wakePhrases()).toString()
     private val activeGrammar = JSONArray(CommandParser.voicePhrases()).toString()
     fun setCommandMode(value: Boolean) { commandMode = value }
     fun reset() { resetRequested = true }
@@ -47,7 +46,7 @@ class MeteredSpeech(private val model: Model) {
             try {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
                 var mode = commandMode
-                recognizer = Recognizer(model, rate.toFloat(), if (mode) activeGrammar else idleGrammar)
+                recognizer = Recognizer(model, rate.toFloat(), activeGrammar)
                 val data = ShortArray(1600)
                 var meterFrames = 0
                 var lastPartial = ""
@@ -63,18 +62,14 @@ class MeteredSpeech(private val model: Model) {
                         State.flow.update { if (it.overlayVisible) it.copy(micLevel = level) else it }
                     }
                     if (paused) continue
-                    if (mode != commandMode) {
-                        mode = commandMode
-                        recognizer.reset()
-                        recognizer.setGrammar(if (mode) activeGrammar else idleGrammar)
-                        lastPartial = ""
-                    }
+                    // Do not reset on wake: the next words may already be in the audio buffer.
+                    mode = commandMode
                     if (resetRequested) { resetRequested = false; recognizer.reset(); lastPartial = "" }
                     if (recognizer.acceptWaveForm(data, count)) {
                         val result = recognizer.result
                         lastPartial = ""
                         main.post { if (running && generation == token && !paused) listener.onResult(result) }
-                    } else if (state.diagnostics || state.armed) {
+                    } else {
                         val partial = recognizer.partialResult
                         if (partial != lastPartial) {
                             lastPartial = partial
