@@ -31,6 +31,11 @@ class HydraAssistantService : VoiceInteractionService() {
             VoiceInteractionService.isActiveService(context, ComponentName(context, HydraAssistantService::class.java))
         }.getOrDefault(false)
         fun bound() = active != null
+        fun openManual(){
+            val service=active?.takeIf{selected(it)}
+            if(service==null){State.flow.update{it.copy(sessionError="Select HYDRA as default assistant first")};return}
+            runCatching{service.showSession(Bundle(),0)}.onFailure{State.flow.update{it.copy(sessionError="Assistant overlay unavailable")}}
+        }
         fun requestScreen():Boolean {
             val service=active?.takeIf{selected(it)}?:return false
             return runCatching{service.showSession(Bundle().apply{putBoolean("fromWake",true);putBoolean("screenRequest",true)},VoiceInteractionSession.SHOW_WITH_ASSIST)}.isSuccess

@@ -30,6 +30,8 @@ class ResponseVoice(private val ctx: Context) {
         }
     }
     suspend fun speak(text:String):Boolean {
+        StudioAppearance.initialize(ctx)
+        if(!StudioAppearance.flow.value.voice)return false
         if(closed||!withTimeoutOrNull(3000){init.await()}.orFalse())return false
         val tts=engine?:return false
         val tamil=text.any{it in '\u0B80'..'\u0BFF'}
@@ -71,9 +73,11 @@ class ResponseVoice(private val ctx: Context) {
             media.prepareAsync()
             if(withTimeoutOrNull(4000){prepared.await()}!=true||completion.isCompleted)return false
             State.flow.update{it.copy(phase=HydraPhase.SPEAKING,micLevel=0f,bands=List(8){0f})}
+            if(!StudioAppearance.flow.value.voice)return false
             media.start()
             return withTimeoutOrNull(90000){
                 while(!completion.isCompleted){
+                    if(!StudioAppearance.flow.value.voice)return@withTimeoutOrNull false
                     if(pcm!=null&&State.flow.value.overlayVisible){
                         val n=pcm.frameAt(media.currentPosition,frame)
                         val spectrum=meter.analyze(frame,n,pcm.rate)

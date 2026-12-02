@@ -1,4 +1,4 @@
-# HYDRA Assistant v0.10
+# HYDRA Assistant v0.11
 
 Native Android assistant for Android 11+. No Shizuku, Developer Options, ADB, wireless debugging or root. Select HYDRA as default assistant and explicitly enable Hey Hydra. Wait for microphone ready. Android may suspend screen-off software wake listening; default pauses when display turns off. No OEM hardware wake-word enrollment or privileged network toggling is assumed.
 
@@ -36,3 +36,6 @@ Choose Android system (provider may use cloud), Android on-device (Android 12+ a
 
 ## v0.10 agent milestone
 Update the gateway with git pull and systemctl restart hydra-ai. The new /v1/plan endpoint produces bounded ordered tool plans. Android independently validates at most four steps and requires explicit confirmation; foreground actions must be last. Volume is read back; launch/search/media requests are dispatch-only, never represented as verified UI outcomes. SMS draft and dialer require final user action, exact contact lookup is optional and local. No message sending permission. Enable on-demand screen text inspection to ask what is on my screen; Android AssistStructure only, no screenshot, no OCR, no arbitrary clicks, no stored screen data or server upload. Screen structures may be empty or stale/unavailable on protected apps. Read only requested visible non-editable labels; this is not pixel-level visual understanding. Agent context is limited to previous tool type for five minutes. No autonomous accessibility, no arbitrary shell, no Developer Options. Physical tests required. Existing /v1/intent remains for older APKs.
+
+## v0.11 Core Studio UI
+Native dashboard with Core / Voice / Agent / Settings navigation. Neural, Azure and Crimson theme selection persists on-device and applies to the assistant overlay. The HTML reference is adapted into native Canvas particle and metallic renderers rather than running its browser demo or simulated sound envelope. Speech settings, gateway credentials, native actions and confirmations remain unchanged. Reduced motion, voice response and screen-edge glow options are appearance preferences. No server changes required. Physical rendering and battery tests remain necessary.
