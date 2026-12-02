@@ -15,7 +15,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 import android.net.Uri
 import android.provider.ContactsContract
-import android.view.KeyEvent
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -43,12 +42,13 @@ object AgentTools {
     private fun fail(message:String)=ToolResult(Outcome.FAILED,message)
     private fun dispatchResult(ok:Boolean,message:String,error:String,manual:Boolean=false)=
         if(ok)ToolResult(if(manual)Outcome.MANUAL else Outcome.DISPATCHED,message)else fail(error)
+    private fun whatsappPackages(ctx:Context):List<String> = listOf("com.whatsapp","com.whatsapp.w4b").filter{pkg->runCatching{ctx.packageManager.getApplicationInfo(pkg,0)}.isSuccess}
     private fun cameraId(manager:CameraManager):String?=manager.cameraIdList.firstOrNull{manager.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE)==true}
     suspend fun preflight(ctx:Context,s:AgentStep):String?{
         if(ctx.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked==true)return "Unlock your phone first."
         return try{
             when(s.tool){
-                "volume_up","volume_down","media_next","media_pause","media_resume"->if(ctx.getSystemService(AudioManager::class.java)==null)"Audio controls unavailable." else null
+                "volume_up","volume_down"->if(ctx.getSystemService(AudioManager::class.java)==null)"Audio controls unavailable." else null
                 "torch_on","torch_off"->{
                     val camera=ctx.getSystemService(CameraManager::class.java)
                     if(ContextCompat.checkSelfPermission(ctx,Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)"Grant flashlight permission first."
@@ -56,7 +56,8 @@ object AgentTools {
                     else null
                 }
                 "open_app"->AppLauncher.resolve(ctx,s.target).error
-                "sms_draft","dial"->{val (number,error)=resolveNumber(ctx,s.target);if(number==null)error else null}
+                "media_next","media_previous","media_pause","media_resume"->MediaAccess.preflight(ctx,s.tool)
+                "sms_draft","whatsapp_draft","dial"->{val (number,error)=resolveNumber(ctx,s.target);if(number==null)error else if(s.tool=="whatsapp_draft"&&MediaPolicy.internationalNumber(number)==null)"Use the full international phone number, including + and country code." else if(s.tool=="whatsapp_draft"&&whatsappPackages(ctx).isEmpty())"WhatsApp is not installed." else if(s.tool=="whatsapp_draft"&&whatsappPackages(ctx).size>1)"Both WhatsApp editions are installed. Choose the correct app manually." else null}
                 "lock"->if(!DeviceControls.adminActive(ctx))"Enable screen lock admin first." else null
                 else->null
             }
@@ -117,6 +118,15 @@ object AgentTools {
                     val ok=dispatch(ctx,Intent(Intent.ACTION_VIEW,url))
                     dispatchResult(ok,"Web search requested; page not verified.","No browser available.")
                 }
+                "whatsapp_draft"->{
+                    val (number,error)=resolveNumber(ctx,s.target)
+                    if(number==null)return fail(error)
+                    val international=MediaPolicy.internationalNumber(number)?:return fail("Use full international phone number including + and country code.")
+                    val pkg=whatsappPackages(ctx).singleOrNull()?:return fail("Choose one installed WhatsApp edition manually.")
+                    val url=Uri.Builder().scheme("https").authority("wa.me").appendPath(international).appendQueryParameter("text",s.text).build()
+                    val ok=dispatch(ctx,Intent(Intent.ACTION_VIEW,url).setPackage(pkg))
+                    dispatchResult(ok,"WhatsApp chat requested. Verify recipient and draft, then tap Send yourself.","WhatsApp did not accept the chat link.",true)
+                }
                 "sms_draft","dial"->{
                     val (number,error)=resolveNumber(ctx,s.target)
                     if(number==null)return fail(error)
@@ -125,12 +135,7 @@ object AgentTools {
                     val ok=dispatch(ctx,intent)
                     dispatchResult(ok,if(s.tool=="sms_draft")"SMS draft requested. Verify the recipient and message, then tap Send yourself." else "Dialer requested. Verify the number and tap Call yourself.","No compatible app.",true)
                 }
-                "media_next","media_pause","media_resume"->{
-                    val a=ctx.getSystemService(AudioManager::class.java)?:return fail("Media controls unavailable.")
-                    val code=when(s.tool){"media_next"->KeyEvent.KEYCODE_MEDIA_NEXT;"media_pause"->KeyEvent.KEYCODE_MEDIA_PAUSE;else->KeyEvent.KEYCODE_MEDIA_PLAY}
-                    a.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN,code));a.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP,code))
-                    ToolResult(Outcome.DISPATCHED,"Media command dispatched. Player response is not verified.")
-                }
+                "media_next","media_previous","media_pause","media_resume"->MediaAccess.control(ctx,s.tool)
                 "internet_settings","hotspot_settings"->{
                     val kind=if(s.tool=="internet_settings")"internet" else "hotspot"
                     val ok=dispatch(ctx,DeviceControls.settingsIntent(kind)) || dispatch(ctx,Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS))

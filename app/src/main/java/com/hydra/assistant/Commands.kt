@@ -47,7 +47,7 @@ object CommandParser {
                 add("hey assistant $verb code $letter")
             }
         }
-        for (phrase in natural.keys + queries + NativePhrases.values.keys + AppRequests.englishPhrases + listOf("stop listening", "stop hydra", "confirm action", "cancel action")) {
+        for (phrase in natural.keys + queries + mediaQueries.keys + NativePhrases.values.keys + AppRequests.englishPhrases + listOf("stop listening", "stop hydra", "confirm action", "cancel action")) {
             add(phrase); add("hey assistant $phrase")
         }
         addAll(toList().filter { it.startsWith("hey assistant ") }.map { it.replaceFirst("hey assistant", "hey hydra") })
@@ -59,6 +59,14 @@ object CommandParser {
     fun wakePhrases(): List<String> = voicePhrases().filter { phrase -> phrase == "[unk]" || wakeWords.any { phrase == it || phrase.startsWith("$it ") } }
     private val natural = mapOf("lock my phone" to "activate code a", "lock screen" to "activate code a", "turn on mobile data" to "activate code b", "turn off mobile data" to "deactivate code b", "turn on hotspot" to "activate code c", "turn off hotspot" to "deactivate code c", "turn on mobile data and hotspot" to "activate code b and c")
     private val queries = listOf("what time is it", "what is the date", "battery level", "what can you do", "what is on my screen", "scan screen", "analyze screen", "capture screen", "end conversation", "that is all", "thats all", "goodbye hydra")
+    private val mediaQueries=mapOf(
+        "next song" to "media_next","play next song" to "media_next","play the next one" to "media_next","next track" to "media_next","next song pannu" to "media_next",
+        "previous song" to "media_previous","previous track" to "media_previous",
+        "pause music" to "media_pause","pause song" to "media_pause","pause playback" to "media_pause",
+        "resume music" to "media_resume","resume playback" to "media_resume","resume song" to "media_resume",
+        "what song is playing" to "media_now","now playing" to "media_now",
+        "read notifications" to "notification_summary","notification summary" to "notification_summary","how many notifications" to "notification_summary"
+    )
     fun parse(input: String, armed: Boolean = false): Heard {
         var text = input.lowercase(Locale.ROOT).trim().replace(Regex("[,.!?]"), " ")
             .replace(Regex("\\s+"), " ").trim()
@@ -69,6 +77,7 @@ object CommandParser {
         if (text.isEmpty()) return Heard.Wake
         if (text in setOf("stop hydra", "stop listening")) return Heard.Stop
         if (text in queries || text in setOf("confirm action", "cancel action")) return Heard.Query(text)
+        mediaQueries[text]?.let{return Heard.Query(it)}
         NativePhrases.values[text]?.let { return Heard.Native(it) }
         AppRequests.target(text)?.let { return Heard.Native("app:$it") }
         text = natural[text] ?: text

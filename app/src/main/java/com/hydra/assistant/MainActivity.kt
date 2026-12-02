@@ -173,6 +173,28 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    @Composable private fun MediaSettings(){
+        val prefs=remember{getSharedPreferences("hydra_media",0)}
+        var summary by remember{mutableStateOf(prefs.getBoolean("summary",false))}
+        var access by remember{mutableStateOf(MediaAccess.allowed(this))}
+        var connected by remember{mutableStateOf(HydraNotificationAccess.connected())}
+        var info by remember{mutableStateOf("")}
+        LaunchedEffect(Unit){lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){while(true){
+            access=MediaAccess.allowed(this@MainActivity);connected=HydraNotificationAccess.connected();if(!access)info="";delay(1500)
+        }}}
+        Text("Media & communication",style=MaterialTheme.typography.titleMedium)
+        Text(if(access&&connected)"Media access connected" else if(access)"Waiting for Android to connect" else "Optional media access off",color=MaterialTheme.colorScheme.primary)
+        Text("Android notification access allows control of compatible active media sessions. HYDRA does not read notification message bodies or upload notifications. Grant only if you want these features.",style=MaterialTheme.typography.bodySmall)
+        OutlinedButton(onClick={runCatching{startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}.onFailure{State.status("Notification settings unavailable")}},modifier=Modifier.fillMaxWidth()){Text(if(access)"Manage / revoke notification access" else "Enable notification access")}
+        Row(verticalAlignment=Alignment.CenterVertically){
+            Text("Local notification counts",modifier=Modifier.weight(1f))
+            Switch(checked=summary,onCheckedChange={summary=it;prefs.edit().putBoolean("summary",it).apply();info=""})
+        }
+        OutlinedButton(enabled=access&&connected,onClick={info=MediaAccess.nowPlaying(this@MainActivity)},modifier=Modifier.fillMaxWidth()){Text("Check current player")}
+        OutlinedButton(enabled=access&&connected&&summary,onClick={info=HydraNotificationAccess.counts(this@MainActivity)},modifier=Modifier.fillMaxWidth()){Text("Check notification counts")}
+        if(info.isNotBlank())Text(info,style=MaterialTheme.typography.bodyMedium)
+        Text("WhatsApp and SMS drafts require final Send in the messaging app. Use an international +country-code phone number for WhatsApp. Calls use the dialer.",style=MaterialTheme.typography.bodySmall)
+    }
     @Composable private fun AgentSettingsCard(){
         val prefs=remember{getSharedPreferences("hydra",0)}
         var screen by remember{mutableStateOf(prefs.getBoolean("assist_screen",false))}
@@ -189,6 +211,8 @@ class MainActivity : ComponentActivity() {
                     Switch(checked=screen,onCheckedChange={screen=it;prefs.edit().putBoolean("assist_screen",it).apply();if(!it)ScreenReader.cancel()})
                 }
                 Text("Native screen text inspection remains local. Vision captures one screenshot only with Android consent.",style=MaterialTheme.typography.bodySmall)
+                HorizontalDivider()
+                MediaSettings()
                 HorizontalDivider()
                 Text("Visual intelligence",style=MaterialTheme.typography.titleMedium)
                 val captureStatus by VisionStore.status.collectAsState()

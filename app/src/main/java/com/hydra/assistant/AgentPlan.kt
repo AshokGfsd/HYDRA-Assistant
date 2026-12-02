@@ -4,7 +4,7 @@ data class AgentStep(val tool: String, val target: String = "", val text: String
 data class AgentPlan(val reply: String, val steps: List<AgentStep>)
 object AgentPolicy {
     private val basic = setOf("volume_up","volume_down","torch_on","torch_off","battery","time","date")
-    private val terminal = setOf("open_app","youtube_search","web_search","sms_draft","dial","media_next","media_pause","media_resume","internet_settings","hotspot_settings","lock")
+    private val terminal = setOf("open_app","youtube_search","web_search","sms_draft","whatsapp_draft","dial","media_next","media_previous","media_pause","media_resume","internet_settings","hotspot_settings","lock")
     fun validate(steps:List<AgentStep>): String? {
         if(steps.size>4)return "A plan may contain at most four steps."
         for((i,s) in steps.withIndex()){
@@ -13,7 +13,7 @@ object AgentPolicy {
             if(s.tool in terminal && i!=steps.lastIndex)return "Opening an app, media control, settings, dialing or locking must be the final step in this version."
             when(s.tool){
                 "open_app","youtube_search","web_search","dial" -> if(s.target.isBlank() || s.text.isNotEmpty())return "Missing or invalid target."
-                "sms_draft" -> if(s.target.isBlank() || s.text.isBlank())return "A recipient and exact message are required."
+                "sms_draft","whatsapp_draft" -> if(s.target.isBlank() || s.text.isBlank())return "A recipient and exact message are required."
                 else -> if(s.target.isNotEmpty()||s.text.isNotEmpty())return "Unexpected arguments."
             }
         }
@@ -24,8 +24,10 @@ object AgentPolicy {
         "youtube_search"->"Search YouTube for ${s.target} (select/play manually)"
         "web_search"->"Search web for ${s.target}"
         "sms_draft"->"Draft SMS to ${s.target}: ${s.text}"
+        "whatsapp_draft"->"Draft WhatsApp message to ${s.target}: ${s.text} (send manually)"
         "dial"->"Open dialer for ${s.target}"
         "media_next"->"Request next media track"
+        "media_previous"->"Request previous media track"
         "media_pause"->"Request media pause"
         "media_resume"->"Request media resume"
         "internet_settings"->"Open Internet settings for manual change"

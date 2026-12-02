@@ -24,6 +24,9 @@ object AiRouter {
             clear()
             if(plan==null)"No pending plan. Ask again." else execute(context,plan)
         }
+        "media_now"->MediaAccess.nowPlaying(context)
+        "notification_summary"->HydraNotificationAccess.counts(context)
+        "media_next","media_previous","media_pause","media_resume"->if(executing)"Another plan is running." else execute(context,AgentPlan("",listOf(AgentStep(kind))))
         "what is on my screen"->ScreenReader.read(context)
         "scan screen","analyze screen","capture screen"->VisionCapture.request(context)
         else->LocalRequests.answer(context,kind)
