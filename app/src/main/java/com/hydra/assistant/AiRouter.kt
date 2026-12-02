@@ -28,6 +28,7 @@ object AiRouter {
         "notification_summary"->HydraNotificationAccess.counts(context)
         "media_next","media_previous","media_pause","media_resume"->if(executing)"Another plan is running." else execute(context,AgentPlan("",listOf(AgentStep(kind))))
         "what is on my screen"->ScreenReader.read(context)
+        "list screen controls","what buttons are on my screen"->ScreenReader.read(context,controlsOnly=true)
         "scan screen","analyze screen","capture screen"->VisionCapture.request(context)
         else->LocalRequests.answer(context,kind)
     }
@@ -56,6 +57,9 @@ object AiRouter {
         if(executing)return "An approved plan is running. Wait or stop HYDRA."
         clear()
         if(CommandParser.normalize(text) in setOf("scan screen","analyze screen","capture screen","scan my screen","screen scan pannu","screen analyze pannu","திரையை ஸ்கேன் செய்"))return VisionCapture.request(context)
+        val find=ScreenReader.findTarget(text)
+        if(find!=null)return ScreenReader.read(context,find=find)
+        if(ScreenReader.isControlsRequest(text))return ScreenReader.read(context,controlsOnly=true)
         if(ScreenReader.isRequest(text))return ScreenReader.read(context)
         AppRequests.target(text)?.let{return NativeActions.run(context,"app:$it")}
         val config=AiConfig.load(context)

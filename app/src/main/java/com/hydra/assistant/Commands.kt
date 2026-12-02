@@ -58,7 +58,7 @@ object CommandParser {
     fun normalize(input: String) = input.trim().lowercase(Locale.ROOT).replace(Regex("[,.!?]"), " ").replace(Regex("\\s+"), " ").trim()
     fun wakePhrases(): List<String> = voicePhrases().filter { phrase -> phrase == "[unk]" || wakeWords.any { phrase == it || phrase.startsWith("$it ") } }
     private val natural = mapOf("lock my phone" to "activate code a", "lock screen" to "activate code a", "turn on mobile data" to "activate code b", "turn off mobile data" to "deactivate code b", "turn on hotspot" to "activate code c", "turn off hotspot" to "deactivate code c", "turn on mobile data and hotspot" to "activate code b and c")
-    private val queries = listOf("what time is it", "what is the date", "battery level", "what can you do", "what is on my screen", "scan screen", "analyze screen", "capture screen", "end conversation", "that is all", "thats all", "goodbye hydra")
+    private val queries = listOf("what time is it", "what is the date", "battery level", "what can you do", "what is on my screen", "list screen controls", "what buttons are on my screen", "scan screen", "analyze screen", "capture screen", "end conversation", "that is all", "thats all", "goodbye hydra")
     private val mediaQueries=mapOf(
         "next song" to "media_next","play next song" to "media_next","play the next one" to "media_next","next track" to "media_next","next song pannu" to "media_next",
         "previous song" to "media_previous","previous track" to "media_previous",
@@ -132,7 +132,7 @@ object AppRequests {
             text.endsWith(" திறக்கவும்") -> text.removeSuffix(" திறக்கவும்")
             else -> return null
         }.trim().removeSuffix(" app").trim()
-        if(result.isBlank() || result.length > 64 || result.contains(" and ") || result.contains(" then ") || result.contains(" search ") || result.contains(" play ") || result.contains("http") || result.contains("/") || result.contains(" not ")) return null
+        if(result.startsWith("settings for ") || result.startsWith("app settings for ") || result.isBlank() || result.length > 64 || result.contains(" and ") || result.contains(" then ") || result.contains(" search ") || result.contains(" play ") || result.contains("http") || result.contains("/") || result.contains(" not ")) return null
         return aliases[result] ?: result
     }
 }

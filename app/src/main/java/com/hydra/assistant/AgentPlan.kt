@@ -8,9 +8,10 @@ object AgentPolicy {
     fun validate(steps:List<AgentStep>): String? {
         if(steps.size>4)return "A plan may contain at most four steps."
         for((i,s) in steps.withIndex()){
-            if(s.tool !in basic && s.tool !in terminal)return "Unsupported tool."
+            if(s.tool !in basic && s.tool !in terminal && s.tool !in InteractionPolicy.tools)return "Unsupported tool."
             if(s.target.length>120 || s.text.length>500 || s.target.any{it.isISOControl()} || s.text.any{it.isISOControl() && it!='\n'})return "Invalid action arguments."
-            if(s.tool in terminal && i!=steps.lastIndex)return "Opening an app, media control, settings, dialing or locking must be the final step in this version."
+            if((s.tool in terminal || s.tool in InteractionPolicy.tools) && i!=steps.lastIndex)return "Opening an app, media control, settings, dialing or locking must be the final step in this version."
+            if(s.tool in InteractionPolicy.tools){InteractionPolicy.validate(s)?.let{return it};continue}
             when(s.tool){
                 "open_app","youtube_search","web_search","dial" -> if(s.target.isBlank() || s.text.isNotEmpty())return "Missing or invalid target."
                 "sms_draft","whatsapp_draft" -> if(s.target.isBlank() || s.text.isBlank())return "A recipient and exact message are required."
@@ -21,6 +22,11 @@ object AgentPolicy {
     }
     fun label(s:AgentStep):String=when(s.tool){
         "open_app"->"Open ${s.target}"
+        "app_search"->"Search ${s.target} for ${s.text}"
+        "map_search"->"Find ${s.target} on a map"
+        "app_settings"->"Open settings for ${s.target} (manual changes)"
+        "share_draft"->"Share draft: ${s.text} (choose destination manually)"
+        "calendar_draft"->"Calendar draft: ${s.target} (set date/time and save manually)"
         "youtube_search"->"Search YouTube for ${s.target} (select/play manually)"
         "web_search"->"Search web for ${s.target}"
         "sms_draft"->"Draft SMS to ${s.target}: ${s.text}"

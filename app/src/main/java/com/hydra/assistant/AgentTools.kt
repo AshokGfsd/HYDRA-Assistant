@@ -47,6 +47,7 @@ object AgentTools {
     suspend fun preflight(ctx:Context,s:AgentStep):String?{
         if(ctx.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked==true)return "Unlock your phone first."
         return try{
+            if(s.tool in InteractionPolicy.tools)return AppInteraction.preflight(ctx,s)
             when(s.tool){
                 "volume_up","volume_down"->if(ctx.getSystemService(AudioManager::class.java)==null)"Audio controls unavailable." else null
                 "torch_on","torch_off"->{
@@ -86,6 +87,7 @@ object AgentTools {
     suspend fun run(ctx:Context,s:AgentStep):ToolResult {
         if(ctx.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked==true)return fail("Unlock your phone first.")
         return try {
+            if(s.tool in InteractionPolicy.tools)return AppInteraction.run(ctx,s)
             when(s.tool){
                 "volume_up","volume_down"->{
                     val a=ctx.getSystemService(AudioManager::class.java)?:return fail("Volume unavailable.")
