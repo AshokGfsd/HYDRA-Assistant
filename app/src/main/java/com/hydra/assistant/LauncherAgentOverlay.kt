@@ -154,7 +154,7 @@ class LauncherAgentOverlay(
             HydraPhase.LISTENING->s.liveText.ifBlank{s.status}
             HydraPhase.THINKING->s.heard.take(160)
             HydraPhase.PROCESSING->if(s.execution.active)s.execution.receipts.joinToString("\n"){"${it.index}. ${it.tool.replace('_',' ')} · ${it.outcome.title}"}else s.heard.take(160)
-            else->s.speechError.ifBlank{s.sessionError.ifBlank{if(s.pendingAction.isNotBlank())"Review the complete plan before confirming." else s.heard.takeIf{it.isNotBlank()}?.let{"Heard: $it"}?:"Anything you need, just say the word."}}
+            else->s.voiceError.ifBlank{s.speechError.ifBlank{s.sessionError.ifBlank{if(s.pendingAction.isNotBlank())"Review the complete plan before confirming." else s.heard.takeIf{it.isNotBlank()}?.let{"Heard: $it"}?:"Anything you need, just say the word."}}}
         }
         val footer=when(phase){HydraPhase.IDLE->"TAP TO SPEAK";HydraPhase.LISTENING->"TAP TO END LISTENING";HydraPhase.SPEAKING->"TAP TO INTERRUPT";else->"PLEASE REVIEW RESPONSE"}
         val pending=s.pendingAction.isNotBlank()&&phase==HydraPhase.IDLE

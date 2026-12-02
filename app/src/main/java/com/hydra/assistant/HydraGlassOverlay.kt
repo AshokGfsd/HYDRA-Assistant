@@ -214,7 +214,7 @@ class HydraGlassOverlay(
             HydraPhase.LISTENING->state.liveText.ifBlank{if(state.speechEngine.isBlank())"Go ahead. Tell me what you need." else "Speak now · ${state.speechEngine}"}
             HydraPhase.THINKING->state.heard.take(160)
             HydraPhase.PROCESSING->if(state.execution.active)state.execution.receipts.joinToString("\n"){"${it.index}. ${it.tool.replace('_',' ')} · ${it.outcome.title}"} else state.heard.take(160)
-            else->state.speechError.ifBlank{state.sessionError.ifBlank{if(state.planSteps.isNotEmpty())state.planSteps.mapIndexed{i,s->"${i+1}. $s"}.joinToString("\n") else state.pendingAction.ifBlank{state.heard.takeIf{it.isNotBlank()}?.let{"Heard: $it"} ?: "Anything you need, just say the word."}}}
+            else->if(state.planSteps.isNotEmpty())state.planSteps.mapIndexed{i,s->"${i+1}. $s"}.joinToString("\n") else state.voiceError.ifBlank{state.speechError.ifBlank{state.sessionError.ifBlank{state.pendingAction.ifBlank{state.heard.takeIf{it.isNotBlank()}?.let{"Heard: $it"} ?: "Anything you need, just say the word."}}}}
         }
         detail.maxLines=if(state.planSteps.isNotEmpty()||state.execution.active)Int.MAX_VALUE else 5
         confirmRow.visibility=if(state.pendingAction.isNotBlank()&&phase==HydraPhase.IDLE)View.VISIBLE else View.GONE

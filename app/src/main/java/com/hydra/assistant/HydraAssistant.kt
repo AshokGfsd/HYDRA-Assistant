@@ -78,7 +78,7 @@ class HydraSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
         fun dismiss() { current?.hide() }
         fun dismissAfterLaunch() {
             val session=current ?: return
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ if(current===session) session.hide() }, 350L)
+            session.scheduleLaunchDismissal()
         }
         fun visible() = current != null
     }
@@ -86,6 +86,23 @@ class HydraSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
     private var watcher: Job? = null
     private var hud: LauncherAgentOverlay? = null
     private var actionJob: Job? = null
+    private var launchDismissJob: Job? = null
+    private fun scheduleLaunchDismissal(){
+        launchDismissJob?.cancel()
+        val started=android.os.SystemClock.elapsedRealtime()
+        launchDismissJob=scope.launch{
+            // Prevent the fixed 350ms close from interrupting local TTS/verification.
+            delay(LaunchDismissPolicy.MIN_DELAY_MS)
+            while(current===this@HydraSession){
+                val elapsed=android.os.SystemClock.elapsedRealtime()-started
+                if(LaunchDismissPolicy.shouldDismiss(State.flow.value.phase,elapsed)){
+                    hide()
+                    break
+                }
+                delay(100)
+            }
+        }
+    }
     private fun startMic() {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             State.status("Open HYDRA and grant microphone permission first"); return
@@ -120,7 +137,7 @@ class HydraSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
             catch (e: Exception) { "Command failed: ${e.javaClass.simpleName}" }
             State.flow.update { it.copy(response = answer, status = answer) }
             val responseVoice=ResponseVoice(ctx)
-            try { responseVoice.speak(answer) } finally { responseVoice.close();State.flow.update{it.copy(phase=HydraPhase.IDLE)} }
+            try { responseVoice.speak(answer) } catch(e:CancellationException){throw e} catch(e:Exception){State.flow.update{it.copy(voiceError="Voice output failed: ${e.javaClass.simpleName}",voiceStatus="Voice output failed")}} finally { responseVoice.close();State.flow.update{it.copy(phase=HydraPhase.IDLE)} }
         }
     }
     init { setTheme(R.style.HydraGlassSession) }
@@ -148,6 +165,7 @@ class HydraSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
     }
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
+        launchDismissJob?.cancel(); launchDismissJob=null
         current = this
         window?.window?.apply {
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
@@ -163,6 +181,7 @@ class HydraSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
         if (args?.getBoolean("fromWake") != true) startMic()
     }
     override fun onHide() {
+        launchDismissJob?.cancel(); launchDismissJob=null
         watcher?.cancel(); hud?.active(false)
         ScreenReader.cancel()
         actionJob?.cancel()

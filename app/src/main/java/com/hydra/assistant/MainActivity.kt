@@ -183,6 +183,29 @@ class MainActivity : ComponentActivity() {
         Text("Play, pause, next and previous use standard Android media controls. The active player and result cannot be verified. Current-track details and notification summaries are unavailable.",style=MaterialTheme.typography.bodySmall)
         Text("WhatsApp and SMS drafts require final Send in the messaging app. Use an international +country-code phone number for WhatsApp. Calls use the dialer.",style=MaterialTheme.typography.bodySmall)
     }
+    /** Dashboard commands use the same router and explicit confirmation as the overlay.
+     * No voice service is started for a typed request. */
+    private suspend fun runDashboardCommand(text:String){
+        if(State.flow.value.listening||State.flow.value.phase!=HydraPhase.IDLE||State.flow.value.execution.active)return
+        val request=CommandParser.parse(text,true)
+        if(request==Heard.Stop){VoiceService.stopAll(this);return}
+        State.flow.update{it.copy(phase=HydraPhase.PROCESSING,response="",heard=text,voiceError="",status="Executing command…")}
+        try{
+            val answer=when(request){
+                is Heard.Execute->Executor.run(this,request.command)
+                is Heard.Query->AiRouter.query(this,request.kind)
+                is Heard.Native->NativeActions.run(this,request.action)
+                else->AiRouter.ask(this,text)
+            }
+            State.flow.update{it.copy(response=answer,status=answer)}
+            if(StudioAppearance.flow.value.voice){
+                val voice=ResponseVoice(this)
+                try{voice.speak(answer)}finally{voice.close()}
+            }
+        }catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(e:Exception){State.flow.update{it.copy(voiceError="Command or voice output failed: ${e.javaClass.simpleName}",voiceStatus="Output failed",status="Check the command result.")}}
+        finally{State.flow.update{it.copy(phase=HydraPhase.IDLE,micLevel=0f,bands=List(8){0f})}}
+    }
     @Composable private fun AgentSettingsCard(){
         val prefs=remember{getSharedPreferences("hydra",0)}
         var screen by remember{mutableStateOf(prefs.getBoolean("assist_screen",false))}
@@ -221,7 +244,11 @@ class MainActivity : ComponentActivity() {
                 if(state.planSteps.isNotEmpty()){
                     Text("Pending plan")
                     state.planSteps.forEachIndexed{i,step->Text("${i+1}. $step")}
-                    Text("Confirm from the assistant overlay to execute.")
+                    if(state.listening)Text("Confirm from the assistant overlay, or stop wake listening and create a new plan here.")
+                    else Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        OutlinedButton(enabled=state.phase==HydraPhase.IDLE&&!state.execution.active,onClick={scope.launch{runDashboardCommand("cancel action")}},modifier=Modifier.weight(1f).heightIn(min=48.dp)){Text("Cancel")}
+                        Button(enabled=state.phase==HydraPhase.IDLE&&!state.execution.active,onClick={scope.launch{runDashboardCommand("confirm action")}},modifier=Modifier.weight(1f).heightIn(min=48.dp)){Text("Confirm")}
+                    }
                 }
                 OutlinedButton(enabled=!state.execution.active,onClick={AiRouter.resetConversation();State.status("Agent context cleared")},modifier=Modifier.fillMaxWidth()){Text("Clear agent context")}
             }
@@ -390,16 +417,18 @@ class MainActivity : ComponentActivity() {
                 }
                 Text("03  /  Manual test", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(value = entry, onValueChange = { entry = it }, label = { Text("Enter a command") }, modifier = Modifier.fillMaxWidth())
-                Button(enabled = !manualBusy && !state.listening, modifier = Modifier.fillMaxWidth(), onClick = {
-                    val parsed = CommandParser.parse(entry, true)
-                    when (parsed) {
-                        is Heard.Execute -> { manualBusy = true; scope.launch { try { State.status(Executor.run(this@MainActivity, parsed.command)) } finally { manualBusy = false } } }
-                        is Heard.Query -> { manualBusy = true; scope.launch { try { State.status(AiRouter.query(this@MainActivity, parsed.kind)) } finally { manualBusy = false } } }
-                        is Heard.Native -> State.status(NativeActions.run(this@MainActivity, parsed.action))
-                        Heard.Stop -> VoiceService.stopAll(this@MainActivity)
-                        else -> { manualBusy = true; scope.launch { try { State.status(AiRouter.ask(this@MainActivity, entry)) } finally { manualBusy = false } } }
-                    }
+                Button(enabled = !manualBusy && !state.listening && !state.execution.active && state.phase==HydraPhase.IDLE && entry.isNotBlank(), modifier = Modifier.fillMaxWidth().heightIn(min=48.dp), onClick = {
+                    manualBusy=true
+                    scope.launch{try{runDashboardCommand(entry.trim())}finally{manualBusy=false}}
                 }) { Text(if (manualBusy) "Executing…" else "Run command (stop listening first)") }
+                if(state.response.isNotBlank())Card(Modifier.fillMaxWidth()){
+                    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                        Text("Command response",style=MaterialTheme.typography.titleMedium)
+                        Text(state.response)
+                        if(state.voiceError.isNotBlank())Text(state.voiceError,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
+                    }
+                }
+
 
                                 Text("Execution report",style=MaterialTheme.typography.titleMedium)
                                 Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
