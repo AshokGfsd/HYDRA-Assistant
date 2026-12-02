@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id(
 android {
     namespace = "com.hydra.assistant"
     compileSdk = 35
-    defaultConfig { applicationId = "com.hydra.assistant"; minSdk = 30; targetSdk = 34; versionCode = 19; versionName = "0.19.0" }
+    defaultConfig { applicationId = "com.hydra.assistant"; minSdk = 30; targetSdk = 34; versionCode = 20; versionName = "0.20.0" }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }

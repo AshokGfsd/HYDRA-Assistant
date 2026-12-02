@@ -84,7 +84,7 @@ class HydraSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var watcher: Job? = null
-    private var hud: HydraGlassOverlay? = null
+    private var hud: LauncherAgentOverlay? = null
     private var actionJob: Job? = null
     private fun startMic() {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -131,7 +131,7 @@ class HydraSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
         if(ScreenReader.requested()&&state.isFocused)ScreenReader.receive(ctx,state.assistStructure)
     }
     override fun onCreateContentView(): View {
-        val view = HydraGlassOverlay(ctx, onSpeak = { toggleMic() }, onCommand = { manual(it) }, onSettings = {
+        val view = LauncherAgentOverlay(ctx, onSpeak = { toggleMic() }, onCommand = { manual(it) }, onSettings = {
             runCatching { startAssistantActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             hide()
         }, onNetwork = { kind ->
@@ -173,7 +173,7 @@ class HydraSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
         super.onHide()
     }
     override fun onDestroy() {
-        watcher?.cancel(); scope.cancel(); hud?.active(false); hud = null
+        watcher?.cancel(); scope.cancel(); hud?.active(false); hud?.dispose(); hud = null
         if (current === this) { current = null; State.flow.update { it.copy(overlayVisible = false, liveText = "", micLevel = 0f) } }
         super.onDestroy()
     }
