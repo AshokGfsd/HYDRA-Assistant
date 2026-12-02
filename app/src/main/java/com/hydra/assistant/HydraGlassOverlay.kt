@@ -119,7 +119,7 @@ class HydraGlassOverlay(
     }
     fun render(state:AssistantState){
         val phase=state.phase
-        label.text=when(phase){HydraPhase.IDLE->"HYDRA";HydraPhase.LISTENING->"HYDRA · LISTENING";HydraPhase.THINKING->"HYDRA · THINKING";HydraPhase.PROCESSING->"HYDRA · PROCESSING";HydraPhase.SPEAKING->"HYDRA · SPEAKING"}
+        label.text=(if(state.speechTest)"TEST · " else "")+when(phase){HydraPhase.IDLE->"HYDRA";HydraPhase.LISTENING->"HYDRA · LISTENING";HydraPhase.THINKING->"HYDRA · THINKING";HydraPhase.PROCESSING->"HYDRA · PROCESSING";HydraPhase.SPEAKING->"HYDRA · SPEAKING"}
         headline.text=when(phase){
             HydraPhase.LISTENING->"How can I help?"
             HydraPhase.THINKING->"Thinking…"
@@ -128,9 +128,9 @@ class HydraGlassOverlay(
             HydraPhase.IDLE->state.response.ifBlank{if(state.listening&&!state.ready)"Starting voice engine…" else "How can I help?"}
         }
         detail.text=when(phase){
-            HydraPhase.LISTENING->state.liveText.ifBlank{"Go ahead, I’m listening"}
+            HydraPhase.LISTENING->state.liveText.ifBlank{if(state.speechEngine.isBlank())"Go ahead, I’m listening" else "Speak now · ${state.speechEngine}"}
             HydraPhase.THINKING,HydraPhase.PROCESSING->state.heard.take(160)
-            else->state.sessionError.ifBlank{state.pendingAction.ifBlank{state.heard.takeIf{it.isNotBlank()}?.let{"Heard: $it"} ?: ""}}
+            else->state.speechError.ifBlank{state.sessionError.ifBlank{state.pendingAction.ifBlank{state.heard.takeIf{it.isNotBlank()}?.let{"Heard: $it"} ?: ""}}}
         }
         detail.visibility=if(detail.text.isNullOrBlank())View.GONE else View.VISIBLE
         confirmRow.visibility=if(state.pendingAction.isNotBlank()&&phase==HydraPhase.IDLE)View.VISIBLE else View.GONE

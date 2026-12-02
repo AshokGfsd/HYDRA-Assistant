@@ -15,7 +15,7 @@ import org.vosk.android.RecognitionListener
 import kotlin.math.sqrt
 
 /** Microphone ownership remains in one foreground service. No microphone data is saved. */
-class MeteredSpeech(private val model: Model, private val freeFormEnabled: Boolean, private val onRemoteAudio: (ByteArray)->Unit) {
+class MeteredSpeech(private val model: Model, private val freeFormEnabled: Boolean, private val shortWake: Boolean, private val onRemoteAudio: (ByteArray)->Unit) {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var running = false
     @Volatile private var paused = false
@@ -27,6 +27,7 @@ class MeteredSpeech(private val model: Model, private val freeFormEnabled: Boole
     private var recorder: AudioRecord? = null
     private val rate = 16000
     private val grammar = JSONArray(CommandParser.voicePhrases()).toString()
+    private val wakeGrammar = if(shortWake) JSONArray(CommandParser.shortWakePhrases()).toString() else grammar
     fun setCommandMode(value: Boolean, remote: Boolean = false) { commandMode = value; remoteMode = value && remote }
     fun reset() { resetRequested = true }
     fun setPause(value: Boolean) { paused = value; if (value) resetRequested = true }
@@ -45,8 +46,8 @@ class MeteredSpeech(private val model: Model, private val freeFormEnabled: Boole
             var recognizer: Recognizer? = null
             try {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-                var free = false
-                recognizer = Recognizer(model, rate.toFloat(), grammar)
+                var decoderMode = 0
+                recognizer = Recognizer(model, rate.toFloat(), wakeGrammar)
                 val data = ShortArray(800)
                 val spectrum = AudioSpectrum()
                 val capture = ShortArray(rate * 8)
@@ -87,12 +88,12 @@ class MeteredSpeech(private val model: Model, private val freeFormEnabled: Boole
                         continue
                     }
                     if(capturing){used=0;voiced=0;silent=0;capturing=false}
-                    val nextFree=freeFormEnabled && commandMode && State.flow.value.pendingAction.isBlank()
-                    if(nextFree!=free){
+                    val nextMode=if(!commandMode)0 else if(freeFormEnabled && State.flow.value.pendingAction.isBlank())2 else 1
+                    if(nextMode!=decoderMode){
                         checkNotNull(recognizer).close()
                         recognizer = null
-                        recognizer = if(nextFree) Recognizer(model,rate.toFloat()) else Recognizer(model,rate.toFloat(),grammar)
-                        free=nextFree;lastPartial=""
+                        recognizer = if(nextMode==2) Recognizer(model,rate.toFloat()) else Recognizer(model,rate.toFloat(),if(nextMode==0)wakeGrammar else grammar)
+                        decoderMode=nextMode;lastPartial=""
                     }
                     if(resetRequested){resetRequested=false;checkNotNull(recognizer).reset();lastPartial="";wakeQuiet=0;wakeCandidate=""}
                     if(checkNotNull(recognizer).acceptWaveForm(data,count)){

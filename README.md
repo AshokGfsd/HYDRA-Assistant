@@ -1,4 +1,4 @@
-# HYDRA Assistant v0.8
+# HYDRA Assistant v0.9
 
 Native Android assistant for Android 11+. No Shizuku, Developer Options, ADB, wireless debugging or root. Select HYDRA as default assistant and explicitly enable Hey Hydra. Wait for microphone ready. Android may suspend screen-off software wake listening; default pauses when display turns off. No OEM hardware wake-word enrollment or privileged network toggling is assumed.
 
@@ -30,3 +30,6 @@ GitHub Actions runs Kotlin unit tests and assembles a signed debug APK. Physical
 
 ## v0.8
 Explicit open/launch requests resolve exact installed launcher names locally (including common Tamil/Tanglish aliases). Native launch requests do not consult the AI. Remote speech uses adaptive onset, short pre-roll, longer silence endpointing and filtered server transcription. For better Tamil quality try HYDRA_WHISPER=base after downloading it; benchmark latency. Existing Instabox HTTPS port forwarding can replace Tailscale if reachable and authenticated. Keep the raw Ollama port private. Wake-word performance and app-launch behavior require device validation; voice playback does not support hands-free interruption, but tapping Interrupt does.
+
+## v0.9 speech engine selection
+Choose Android system (provider may use cloud), Android on-device (Android 12+ and installed models), Instabox Whisper, or offline Vosk in Speech recognition settings. Existing installations retain their old server/Vosk choice until explicitly changed. Select English India, Tamil India, or optional Android 14+ provider-dependent language switching. Save and re-enable Hey Hydra. Say the wake phrase separately, then wait until the command microphone is ready. Native recognition releases Vosk's microphone before each session and returns to wake listening on completion/error. Native visualizations use the provider's actual RMS callbacks (no FFT audio samples supplied); Whisper/Vosk retain PCM frequency analysis. Speech test only prevents recognized voice commands from executing and shows transcript/optional provider confidence. Test mode is not a global device safety lock; typed dashboard actions are independent. Server hotwords require a current faster-whisper package. Keep v0.8 backup. No device performance claimed.

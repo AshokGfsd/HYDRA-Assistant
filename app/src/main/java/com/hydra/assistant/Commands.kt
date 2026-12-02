@@ -53,6 +53,7 @@ object CommandParser {
         addAll(toList().filter { it.startsWith("hey assistant ") }.map { it.replaceFirst("hey assistant", "hey hydra") })
     }.distinct()
     private val wakeWords = listOf("hey hydra", "hey assistant", "hey high draw", "hey hydro")
+    fun shortWakePhrases(): List<String> = wakeWords + "[unk]"
     fun isExactWake(input: String): Boolean = normalize(input) in wakeWords
     fun normalize(input: String) = input.trim().lowercase(Locale.ROOT).replace(Regex("[,.!?]"), " ").replace(Regex("\\s+"), " ").trim()
     fun wakePhrases(): List<String> = voicePhrases().filter { phrase -> phrase == "[unk]" || wakeWords.any { phrase == it || phrase.startsWith("$it ") } }

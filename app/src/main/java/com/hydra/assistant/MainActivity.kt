@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
         var url by remember { mutableStateOf(config.url) }
         var token by remember { mutableStateOf(config.token) }
         var enabled by remember { mutableStateOf(config.enabled) }
-        var remoteSpeech by remember { mutableStateOf(config.remoteSpeech) }
+        val remoteSpeech = config.remoteSpeech
         var testing by remember { mutableStateOf(false) }
         var result by remember { mutableStateOf("") }
         val scope = rememberCoroutineScope()
@@ -74,8 +74,7 @@ class MainActivity : ComponentActivity() {
             Row(verticalAlignment = Alignment.CenterVertically) { Text("Enable AI conversation", modifier = Modifier.weight(1f)); Switch(checked = enabled, onCheckedChange = { enabled = it }) }
             OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("HTTPS gateway URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = token, onValueChange = { token = it }, label = { Text("Gateway access token") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
-            Row(verticalAlignment = Alignment.CenterVertically) { Text("Multilingual server speech (optional)", modifier = Modifier.weight(1f)); Switch(checked = remoteSpeech, onCheckedChange = { remoteSpeech = it }) }
-            Text("When enabled, only speech after the wake word is sent to your server. Local English wake and offline commands remain available when this is off.", style = MaterialTheme.typography.bodySmall)
+            Text("Choose the recognition engine in Speech recognition settings below. AI conversation is independent of speech recognition.", style = MaterialTheme.typography.bodySmall)
             Button(enabled = !testing, onClick = {
                 val next = AiConfig(url.trim().trimEnd('/'), token.trim(), enabled, remoteSpeech && enabled)
                 if (enabled && !next.valid()) { result = "Enter an HTTPS URL and access token"; return@Button }
@@ -89,6 +88,57 @@ class MainActivity : ComponentActivity() {
             if (result.isNotBlank()) Text(result, style = MaterialTheme.typography.bodySmall)
         } }
     }
+    @Composable private fun SpeechSettingsCard(){
+        val initial=remember{SpeechOptions.load(this)}
+        var engine by remember{mutableStateOf(initial.engine)}
+        var language by remember{mutableStateOf(initial.language)}
+        var test by remember{mutableStateOf(initial.testOnly)}
+        var saved by remember{mutableStateOf("")}
+        val state by State.flow.collectAsState()
+        Card(Modifier.fillMaxWidth()){
+            Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Text("Speech recognition",style=MaterialTheme.typography.titleMedium)
+                Text("Choose a command recognition engine. Hey Hydra stays offline.",style=MaterialTheme.typography.bodySmall)
+                SpeechEngine.entries.forEach{item->
+                    Row(verticalAlignment=Alignment.CenterVertically){
+                        RadioButton(selected=engine==item,onClick={engine=item;saved=""})
+                        Column(Modifier.weight(1f)){
+                            Text(item.title,fontWeight=FontWeight.Medium)
+                            Text(item.description,style=MaterialTheme.typography.bodySmall)
+                            if(item==SpeechEngine.ON_DEVICE&&!NativeSpeech.available(this@MainActivity,item))Text("Not available on this device",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                if(engine==SpeechEngine.SYSTEM||engine==SpeechEngine.ON_DEVICE){
+                    Text("Recognition language")
+                    SpeechLanguage.entries.forEach{item->
+                        Row(verticalAlignment=Alignment.CenterVertically){
+                            RadioButton(selected=language==item,onClick={language=item;saved=""})
+                            Text(item.title)
+                        }
+                    }
+                    if(language==SpeechLanguage.AUTO)Text("Automatic switching requires Android 14+ and provider support; otherwise English (India) is requested.",style=MaterialTheme.typography.bodySmall)
+                }
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Text("Speech test only (no command execution)",modifier=Modifier.weight(1f))
+                    Switch(checked=test,onCheckedChange={test=it;saved=""})
+                }
+                Button(onClick={
+                    if(engine==SpeechEngine.ON_DEVICE&&!NativeSpeech.available(this@MainActivity,engine)){saved="On-device recognition unavailable. Choose another engine.";return@Button}
+                    if(engine==SpeechEngine.SERVER&&!AiConfig.load(this@MainActivity).valid()){saved="Save valid Instabox URL and token first.";return@Button}
+                    runCatching{SpeechOptions.save(this@MainActivity,SpeechOptions(engine,language,test))}.onSuccess{
+                        VoiceService.stopAll(this@MainActivity)
+                        saved="Saved. Enable Hey Hydra again."
+                    }.onFailure{saved="Could not save settings."}
+                },modifier=Modifier.fillMaxWidth()){Text("Save speech settings")}
+                if(saved.isNotBlank())Text(saved,style=MaterialTheme.typography.bodySmall)
+                if(state.speechEngine.isNotBlank())Text("Last active engine: ${state.speechEngine}",style=MaterialTheme.typography.bodySmall)
+                if(state.speechResult.isNotBlank())Text("Last transcript: ${state.speechResult}")
+                if(state.speechConfidence>=0f)Text("Provider confidence: ${(state.speechConfidence*100).toInt()}% (estimate)",style=MaterialTheme.typography.bodySmall)
+                if(state.speechError.isNotBlank())Text(state.speechError,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
     @Composable private fun Dashboard() {
         val state by State.flow.collectAsState()
         val scope = rememberCoroutineScope()
@@ -101,7 +151,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { while (true) { adminActive = DeviceControls.adminActive(this@MainActivity); defaultAssistant = HydraAssistantService.selected(this@MainActivity); delay(3000) } } }
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().background(Color(0xFF10131B)).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) { Image(painterResource(R.drawable.hydra_mark), contentDescription = "HYDRA logo", modifier = Modifier.size(48.dp)); Spacer(Modifier.width(8.dp)); Text("HYDRA / 08", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) }
+                Row(verticalAlignment = Alignment.CenterVertically) { Image(painterResource(R.drawable.hydra_mark), contentDescription = "HYDRA logo", modifier = Modifier.size(48.dp)); Spacer(Modifier.width(8.dp)); Text("HYDRA / 09", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) }
                 Text("Your voice.\nYour device.", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                 Text("NATIVE PERSONAL ASSISTANT", style = MaterialTheme.typography.labelMedium)
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
@@ -153,6 +203,7 @@ class MainActivity : ComponentActivity() {
                     Text("Network toggles require Android confirmation. No privileged debugging service required.", style = MaterialTheme.typography.bodySmall)
                 } }
                 AiSettingsCard()
+                SpeechSettingsCard()
                 Text("02  /  Command library", style = MaterialTheme.typography.titleMedium)
                 listOf("A" to "Lock screen", "B" to "Mobile data · manual confirmation", "C" to "Hotspot · manual confirmation").forEach { (code, desc) ->
                     Card(Modifier.fillMaxWidth()) { Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) { Text("CODE $code", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold); Spacer(Modifier.width(16.dp)); Text(desc) } }
@@ -171,7 +222,7 @@ class MainActivity : ComponentActivity() {
                 }) { Text(if (manualBusy) "Executing…" else "Run command (stop listening first)") }
                 Text("04  /  Session activity", style = MaterialTheme.typography.titleMedium)
                 if (state.history.isEmpty()) Text("No command results yet.") else state.history.forEach { Text(it, style = MaterialTheme.typography.bodyMedium); HorizontalDivider() }
-                Text("Wake audio stays on device. Optional server speech sends only the utterance after wake; AI sends request text. No recordings saved. Stop to release the microphone.", style = MaterialTheme.typography.bodySmall)
+                Text("Wake audio stays on device. Selected speech provider may process command audio; Android system mode may use a provider cloud. Instabox receives post-wake audio only in server mode. AI sends request text. HYDRA saves no microphone recordings.", style = MaterialTheme.typography.bodySmall)
             }
         }
     }

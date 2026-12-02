@@ -40,7 +40,7 @@ def transcribe(raw):
     if WHISPER is None:
         WHISPER = WhisperModel(SPEECH, device="cpu",compute_type="int8",cpu_threads=4,num_workers=1)
     samples=np.frombuffer(raw,dtype="<i2").astype(np.float32)/32768
-    segments,info=WHISPER.transcribe(samples,beam_size=3,temperature=0,condition_on_previous_text=False,vad_filter=True,vad_parameters={"min_silence_duration_ms":350},no_speech_threshold=0.6)
+    segments,info=WHISPER.transcribe(samples,beam_size=3,temperature=0,condition_on_previous_text=False,hotwords="HYDRA, YouTube, YouTube Studio, WhatsApp, Instagram, Telegram, calculator, settings, flashlight, mobile data, hotspot",vad_filter=True,vad_parameters={"min_silence_duration_ms":350},no_speech_threshold=0.6)
     return {"text":" ".join(s.text.strip() for s in segments if s.avg_logprob >= -1.2 and (s.no_speech_prob < 0.85 or s.avg_logprob > -0.5)).strip()[:1200],"language":info.language}
 
 class Handler(BaseHTTPRequestHandler):
