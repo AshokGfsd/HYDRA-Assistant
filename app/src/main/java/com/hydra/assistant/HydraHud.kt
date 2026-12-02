@@ -61,13 +61,13 @@ class HydraHud(
     }
     init {
         setBackgroundColor(0xFF03101C.toInt())
-        addView(HudBackdrop(ctx), LayoutParams(-1, -1))
+        addView(HudBackdrop(ctx), FrameLayout.LayoutParams(-1, -1))
         val scroll = ScrollView(ctx).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; clipToPadding = false }
-        addView(scroll, LayoutParams(-1, -1))
+        addView(scroll, FrameLayout.LayoutParams(-1, -1))
         column.orientation = LinearLayout.VERTICAL
         column.gravity = Gravity.CENTER_HORIZONTAL
         column.setPadding(dp(20), dp(16), dp(20), dp(14))
-        scroll.addView(column, ScrollView.LayoutParams(-1, -2))
+        scroll.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val brand = ImageView(ctx).apply { setImageResource(R.drawable.hydra_mark); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "HYDRA emblem" }
         column.addView(brand, LinearLayout.LayoutParams(dp(60), dp(52)))
         add(label("H Y D R A", 29f, ice, true).apply { letterSpacing = .1f }, margin = 1)
