@@ -1,0 +1,11 @@
+package com.hydra.assistant
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+
+data class AssistantState(val listening: Boolean = false, val status: String = "Offline · tap Start listening", val heard: String = "", val history: List<String> = emptyList())
+object State {
+    val flow = MutableStateFlow(AssistantState())
+    fun status(value: String) = flow.update { it.copy(status = value) }
+    fun log(value: String) = flow.update { it.copy(history = (listOf(value) + it.history).take(30)) }
+}

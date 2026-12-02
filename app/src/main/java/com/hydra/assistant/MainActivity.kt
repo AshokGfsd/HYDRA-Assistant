@@ -1,0 +1,93 @@
+package com.hydra.assistant
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        if (grants[Manifest.permission.RECORD_AUDIO] == true || hasMic()) startVoice()
+        else State.status("Microphone permission is required")
+    }
+    private fun hasMic() = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    private fun startVoice() {
+        if (!hasMic()) { val list = mutableListOf(Manifest.permission.RECORD_AUDIO); if (Build.VERSION.SDK_INT >= 33) list += Manifest.permission.POST_NOTIFICATIONS; permissions.launch(list.toTypedArray()); return }
+        runCatching { ContextCompat.startForegroundService(this, Intent(this, VoiceService::class.java)) }.onFailure { State.status("Start failed: ${it.message}") }
+    }
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF91C5FF), background = Color(0xFF10131B), surface = Color(0xFF1A2230), onSurface = Color(0xFFE4ECF8))) { Dashboard() }
+        }
+    }
+    @Composable private fun Dashboard() {
+        val state by State.flow.collectAsState()
+        val scope = rememberCoroutineScope()
+        var shizuku by remember { mutableStateOf(false) }
+        var access by remember { mutableStateOf(false) }
+        var entry by remember { mutableStateOf("Hey Assistant, activate code B and C") }
+        var manualBusy by remember { mutableStateOf(false) }
+        val prefs = remember { getSharedPreferences("hydra", 0) }
+        var lockedData by remember { mutableStateOf(prefs.getBoolean("locked_data", false)) }
+        LaunchedEffect(Unit) { while (true) { shizuku = ShizukuControls.granted(); access = ControlsAccessibility.instance != null; delay(750) } }
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().background(Color(0xFF10131B)).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("HYDRA / 01", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                Text("Your voice.\nYour device.", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                Text("OFFLINE PERSONAL ASSISTANT", style = MaterialTheme.typography.labelMedium)
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(if (state.listening) "● LISTENING SERVICE ON" else "○ SERVICE OFF", color = if (state.listening) Color(0xFF8EE1AA) else Color(0xFFAAB5C9), fontWeight = FontWeight.SemiBold)
+                        Text("Hey Assistant", style = MaterialTheme.typography.headlineMedium)
+                        Text(state.status)
+                        if (state.heard.isNotEmpty()) Text("Last command: ${state.heard}", style = MaterialTheme.typography.bodySmall)
+                        Button(onClick = { if (state.listening) stopService(Intent(this@MainActivity, VoiceService::class.java)) else startVoice() }, modifier = Modifier.fillMaxWidth()) { Text(if (state.listening) "Stop listening" else "Start listening") }
+                    }
+                }
+                Text("01  /  Permissions", style = MaterialTheme.typography.titleMedium)
+                Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Accessibility · ${if (access) "Connected" else "Not enabled"}")
+                    OutlinedButton(onClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }, modifier = Modifier.fillMaxWidth()) { Text("Configure device controls") }
+                    Text("Shizuku · ${if (shizuku) "Authorized" else "Not authorized"}")
+                    OutlinedButton(onClick = { if (ShizukuControls.available()) ShizukuControls.request() else State.status("Install/start Shizuku using wireless debugging, then retry") }, modifier = Modifier.fillMaxWidth()) { Text("Grant Shizuku access") }
+                    Row(verticalAlignment = Alignment.CenterVertically) { Text("Allow Code B while locked (any voice)", modifier = Modifier.weight(1f)); Switch(checked = lockedData, onCheckedChange = { lockedData = it; prefs.edit().putBoolean("locked_data", it).apply() }) }
+                    Text("Voice is not authentication. Keep locked-screen data control off unless you accept that anyone nearby can trigger it.", style = MaterialTheme.typography.bodySmall)
+                } }
+                Text("02  /  Command library", style = MaterialTheme.typography.titleMedium)
+                listOf("A" to "Lock screen", "B" to "Mobile data · ON / OFF", "C" to "Hotspot · ON / OFF").forEach { (code, desc) ->
+                    Card(Modifier.fillMaxWidth()) { Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) { Text("CODE $code", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold); Spacer(Modifier.width(16.dp)); Text(desc) } }
+                }
+                Text("03  /  Manual test", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(value = entry, onValueChange = { entry = it }, label = { Text("Enter full command") }, modifier = Modifier.fillMaxWidth())
+                Button(enabled = !manualBusy && !state.listening, modifier = Modifier.fillMaxWidth(), onClick = {
+                    val parsed = CommandParser.parse(entry)
+                    if (parsed is Heard.Execute) { manualBusy = true; scope.launch { try { State.status(Executor.run(this@MainActivity, parsed.command)) } finally { manualBusy = false } } } else State.status("Invalid command. Include Hey Assistant and a valid code.")
+                }) { Text(if (manualBusy) "Executing…" else "Run command (stop listening first)") }
+                Text("04  /  Session activity", style = MaterialTheme.typography.titleMedium)
+                if (state.history.isEmpty()) Text("No command results yet.") else state.history.forEach { Text(it, style = MaterialTheme.typography.bodyMedium); HorizontalDivider() }
+                Text("Audio stays on this device. No audio recordings saved. Stop the service to release the microphone.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
