@@ -63,7 +63,7 @@ class MeteredSpeech(private val model: Model, private val freeFormEnabled: Boole
                     }
                     if (paused) { used=0;voiced=0;silent=0;capturing=false;continue }
                     if (remoteMode) {
-                        if (!capturing) { used=0;voiced=0;silent=0;capturing=true;recognizer.reset();lastPartial="" }
+                        if (!capturing) { used=0;voiced=0;silent=0;capturing=true;checkNotNull(recognizer).reset();lastPartial="" }
                         var squares=0.0
                         for(i in 0 until count){val x=data[i]/32768.0;squares+=x*x}
                         val speech=sqrt(squares/count) >= .012
@@ -84,16 +84,17 @@ class MeteredSpeech(private val model: Model, private val freeFormEnabled: Boole
                     if(capturing){used=0;voiced=0;silent=0;capturing=false}
                     val nextFree=freeFormEnabled && commandMode && State.flow.value.pendingAction.isBlank()
                     if(nextFree!=free){
-                        recognizer.close()
+                        checkNotNull(recognizer).close()
+                        recognizer = null
                         recognizer = if(nextFree) Recognizer(model,rate.toFloat()) else Recognizer(model,rate.toFloat(),grammar)
                         free=nextFree;lastPartial=""
                     }
-                    if(resetRequested){resetRequested=false;recognizer.reset();lastPartial=""}
-                    if(recognizer.acceptWaveForm(data,count)){
-                        val result=recognizer.result;lastPartial=""
+                    if(resetRequested){resetRequested=false;checkNotNull(recognizer).reset();lastPartial=""}
+                    if(checkNotNull(recognizer).acceptWaveForm(data,count)){
+                        val result=checkNotNull(recognizer).result;lastPartial=""
                         main.post { if(running&&generation==token&&!paused)listener.onResult(result) }
                     }else{
-                        val partial=recognizer.partialResult
+                        val partial=checkNotNull(recognizer).partialResult
                         if(partial!=lastPartial){lastPartial=partial;main.post{if(running&&generation==token&&!paused)listener.onPartialResult(partial)}}
                     }
                 }
