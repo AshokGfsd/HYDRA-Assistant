@@ -119,7 +119,7 @@ class HydraGlassOverlay(
         }
         line(themeRow,top=8)
         status.letterSpacing=.12f;line(status,top=12)
-        core.setOnClickListener{if(lastState.phase==HydraPhase.IDLE||lastState.phase==HydraPhase.SPEAKING||lastState.phase==HydraPhase.LISTENING)onSpeak()}
+        core.setOnClickListener{StudioAppearance.cycleColor(ctx);applyAppearance(StudioAppearance.flow.value);render(lastState)}
         line(core,if(resources.configuration.screenHeightDp<680)166 else 208,0)
         line(headline,top=0);line(detail,top=7)
         confirmRow.orientation=LinearLayout.HORIZONTAL

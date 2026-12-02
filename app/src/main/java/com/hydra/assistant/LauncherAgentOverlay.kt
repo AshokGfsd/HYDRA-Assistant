@@ -93,6 +93,7 @@ class LauncherAgentOverlay(
                 val prefs=StudioAppearance.flow.value
                 when(action){
                     "theme"->{val t=when(value){"neural"->StudioTheme.NEURAL;"blue"->StudioTheme.AZURE;"red"->StudioTheme.CRIMSON;else->return@post};StudioAppearance.set(ctx,prefs.copy(theme=t));sendState()}
+                    "coreColorNext"->{StudioAppearance.cycleColor(ctx);sendState()}
                     "voice"->{StudioAppearance.set(ctx,prefs.copy(voice=value=="true"));sendState()}
                     "motion"->{StudioAppearance.set(ctx,prefs.copy(reduceMotion=value=="true"));sendState()}
                     "speak"->if(state.phase in setOf(HydraPhase.IDLE,HydraPhase.LISTENING,HydraPhase.SPEAKING))onSpeak()
@@ -164,6 +165,7 @@ class LauncherAgentOverlay(
             .put("pending",pending).put("plan",if(pending)plan else "").put("network",phase==HydraPhase.IDLE&&s.settingsRequest.isNotBlank())
             .put("theme",when(p.theme){StudioTheme.NEURAL->"neural";StudioTheme.AZURE->"blue";StudioTheme.CRIMSON->"red"})
             .put("motion",p.reduceMotion).put("voice",p.voice).put("glow",p.glow)
+            .put("coreColor",p.coreColor.name).put("coreRgb",p.coreColor.rgb).put("coreHue",p.coreColor.hue)
             .put("level",s.micLevel.coerceIn(0f,1f).toDouble()).put("bands",JSONArray(s.bands.map{it.coerceIn(0f,1f).toDouble()}))
             .put("ready",s.ready).put("ai",aiConfigured)
         eval("window.hydraRender(${data})")

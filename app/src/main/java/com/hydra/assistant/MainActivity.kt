@@ -16,6 +16,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Brush
@@ -92,7 +94,7 @@ class MainActivity : ComponentActivity() {
         var testing by remember { mutableStateOf(false) }
         var result by remember { mutableStateOf("") }
         val scope = rememberCoroutineScope()
-        Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),shape=RoundedCornerShape(18.dp)) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text("Instabox AI", style = MaterialTheme.typography.titleMedium)
             Row(verticalAlignment = Alignment.CenterVertically) { Text("Enable AI conversation", modifier = Modifier.weight(1f)); Switch(checked = enabled, onCheckedChange = { enabled = it }) }
             OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("HTTPS gateway URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -121,7 +123,7 @@ class MainActivity : ComponentActivity() {
         var followUps by remember{mutableStateOf(initial.followUps)}
         var saved by remember{mutableStateOf("")}
         val state by State.flow.collectAsState()
-        Card(Modifier.fillMaxWidth()){
+        Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),shape=RoundedCornerShape(18.dp)){
             Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text("Speech recognition",style=MaterialTheme.typography.titleMedium)
                 Text("Choose a command recognition engine. Wake detection stays offline.",style=MaterialTheme.typography.bodySmall)
@@ -211,7 +213,7 @@ class MainActivity : ComponentActivity() {
         var screen by remember{mutableStateOf(prefs.getBoolean("assist_screen",false))}
         val state by State.flow.collectAsState()
         val scope=rememberCoroutineScope()
-        Card(Modifier.fillMaxWidth()){
+        Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),shape=RoundedCornerShape(18.dp)){
             Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text("HYDRA Agent",style=MaterialTheme.typography.titleMedium)
                 Text("Review AI-generated action plans before execution. Messages and calls open a draft or dialer for your final approval.")
@@ -255,7 +257,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     @Composable private fun AppearanceCard(appearance:StudioPreferences){
-        Card(Modifier.fillMaxWidth()){
+        Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),shape=RoundedCornerShape(18.dp)){
             Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                 Text("Appearance",style=MaterialTheme.typography.titleLarge)
                 Text("Choose your core",color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodyMedium)
@@ -275,6 +277,27 @@ class MainActivity : ComponentActivity() {
                 }
                 Text(appearance.theme.description,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=.18f))
+                Text("Initial core color",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+                Text("Saved for app startup. Tap the core to cycle colors without changing the saved default.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                CorePalette.entries.chunked(3).forEach{row->
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        row.forEach{palette->
+                            val selected=appearance.initialColor==palette
+                            val shape=RoundedCornerShape(14.dp)
+                            Column(Modifier.weight(1f).background(MaterialTheme.colorScheme.background,shape).border(if(selected)2.dp else 1.dp,Color(palette.argb).copy(alpha=if(selected)1f else .25f),shape).selectable(selected=selected,role=Role.RadioButton,onClick={StudioAppearance.chooseInitial(this@MainActivity,palette)}).padding(vertical=12.dp,horizontal=4.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(7.dp)){
+                                Box(Modifier.size(30.dp).background(Color(palette.argb),CircleShape))
+                                Text(palette.label,fontSize=12.sp,fontWeight=if(selected)FontWeight.SemiBold else FontWeight.Normal)
+                                Text(if(selected)"Default" else "Select",fontSize=10.sp,color=if(selected)Color(palette.argb)else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Box(Modifier.size(12.dp).background(Color(appearance.coreColor.argb),CircleShape))
+                    Spacer(Modifier.width(8.dp));Text("Active · ${appearance.coreColor.label}",modifier=Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick={StudioAppearance.resetColor(this@MainActivity)}){Text("Reset")}
+                }
+                HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=.18f))
                 Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Voice responses");Text("Speak assistant replies",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
                     Switch(checked=appearance.voice,onCheckedChange={StudioAppearance.set(this@MainActivity,appearance.copy(voice=it))})}
                 Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Reduced motion");Text("Keep the core mostly still",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
@@ -291,7 +314,7 @@ class MainActivity : ComponentActivity() {
         val audio=getSystemService(android.media.AudioManager::class.java)
         var volume by remember{mutableIntStateOf(audio?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)?:0)}
         LaunchedEffect(Unit){while(true){volume=audio?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)?:0;delay(1500)}}
-        Card(Modifier.fillMaxWidth()){
+        Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),shape=RoundedCornerShape(18.dp)){
             Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 Text("Voice output",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
                 Row(verticalAlignment=Alignment.CenterVertically){
@@ -331,10 +354,10 @@ class MainActivity : ComponentActivity() {
         Scaffold(
             containerColor=Color(theme.background),
             bottomBar={
-                NavigationBar(containerColor=Color(theme.surface),tonalElevation=0.dp){
+                NavigationBar(containerColor=Color(theme.background),tonalElevation=0.dp){
                     listOf("Core","Voice","Agent","Settings").forEachIndexed{i,name->
-                        NavigationBarItem(selected=tab==i,onClick={tab=i},icon={Text(listOf("◉","≋","◇","⚙")[i],fontSize=24.sp)},
-                            label={Text(name,fontSize=11.sp)},colors=NavigationBarItemDefaults.colors(indicatorColor=Color(theme.accent).copy(alpha=.15f),selectedIconColor=Color(theme.accent),selectedTextColor=Color(theme.ink),unselectedIconColor=Color(theme.muted),unselectedTextColor=Color(theme.muted)))
+                        NavigationBarItem(selected=tab==i,onClick={tab=i},icon={Icon(painterResource(listOf(R.drawable.nav_core,R.drawable.nav_voice,R.drawable.nav_agent,R.drawable.nav_settings)[i]),contentDescription=null,modifier=Modifier.size(28.dp))},
+                            label={Text(name,fontSize=12.sp,fontWeight=if(tab==i)FontWeight.SemiBold else FontWeight.Medium)},colors=NavigationBarItemDefaults.colors(indicatorColor=Color(theme.accent).copy(alpha=.09f),selectedIconColor=Color(theme.accent),selectedTextColor=Color(theme.ink),unselectedIconColor=Color(theme.muted),unselectedTextColor=Color(theme.muted)))
                     }
                 }
             }
@@ -354,24 +377,25 @@ class MainActivity : ComponentActivity() {
                             0->{
                                 Column(verticalArrangement=Arrangement.spacedBy(5.dp)){
                                     Text("HYDRA / WORKSPACE",fontSize=10.sp,letterSpacing=2.sp,color=Color(theme.muted))
-                                    Text("Your command center",fontSize=30.sp,lineHeight=34.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-1).sp)
-                                    Text("Voice, intelligence and device tools in one place.",style=MaterialTheme.typography.bodyMedium,color=Color(theme.muted))
+                                    Text("Command center",fontSize=30.sp,lineHeight=34.sp,fontWeight=FontWeight.Medium,letterSpacing=(-1).sp)
+                                    Text("Personal intelligence / Device operations",style=MaterialTheme.typography.bodyMedium,color=Color(theme.muted))
                                 }
-                                Surface(shape=RoundedCornerShape(30.dp),color=Color(theme.surface),border=androidx.compose.foundation.BorderStroke(1.dp,Color(theme.accent).copy(alpha=.21f))){
-                                    Column(Modifier.fillMaxWidth().background(Brush.radialGradient(listOf(Color(theme.deep).copy(alpha=.28f),Color(theme.surface)))).padding(18.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(9.dp)){
+                                Surface(shape=RoundedCornerShape(22.dp),color=Color(theme.surface),border=androidx.compose.foundation.BorderStroke(1.dp,Color(theme.muted).copy(alpha=.18f))){
+                                    Column(Modifier.fillMaxWidth().background(Brush.radialGradient(listOf(Color(appearance.coreColor.argb).copy(alpha=.06f),Color(theme.surface)))).padding(18.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(9.dp)){
                                         Text(if(state.ready)"● MICROPHONE READY" else if(state.suspended)"○ MIC PAUSED" else if(state.listening)"○ STARTING VOICE ENGINE" else "○ WAKE SERVICE OFF",color=Color(theme.accent),fontSize=10.sp,letterSpacing=1.25.sp)
-                                        AndroidView(factory={StudioCoreView(it).apply{setOnClickListener{HydraAssistantService.openManual()}}},update={v->v.active(true);v.update(appearance,if(state.overlayVisible)AssistantState() else state)},modifier=Modifier.fillMaxWidth().height(164.dp))
+                                        AndroidView(factory={StudioCoreView(it).apply{setOnClickListener{StudioAppearance.cycleColor(this@MainActivity)}}},update={v->v.active(true);v.update(appearance,if(state.overlayVisible)AssistantState() else state)},modifier=Modifier.fillMaxWidth().height(184.dp))
+                                        Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(9.dp).background(Color(appearance.coreColor.argb),CircleShape));Spacer(Modifier.width(7.dp));Text("${appearance.coreColor.label} · Tap core to change",fontSize=12.sp,color=Color(theme.muted))}
                                         Text(if(state.phase==HydraPhase.IDLE)"What's on your mind?" else state.phase.name.lowercase().replaceFirstChar{it.uppercase()}+"…",style=MaterialTheme.typography.headlineSmall,textAlign=TextAlign.Center)
                                         Text(state.status,style=MaterialTheme.typography.bodyMedium,color=Color(theme.muted),textAlign=TextAlign.Center)
                                         if(state.sessionError.isNotBlank())Text(state.sessionError,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
-                                        Button(onClick={HydraAssistantService.openManual()},modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)){Text("Ask HYDRA",fontWeight=FontWeight.SemiBold)}
-                                        OutlinedButton(onClick={if(state.listening)VoiceService.stopAll(this@MainActivity)else startVoice()},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(if(state.listening)"Disable Hey Hydra" else "Enable Hey Hydra")}
+                                        Button(onClick={HydraAssistantService.openManual()},shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)){Icon(painterResource(R.drawable.nav_voice),null,Modifier.size(22.dp));Spacer(Modifier.width(10.dp));Text("Ask HYDRA",fontWeight=FontWeight.SemiBold)}
+                                        OutlinedButton(onClick={if(state.listening)VoiceService.stopAll(this@MainActivity)else startVoice()},shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(if(state.listening)"Disable Hey Hydra" else "Enable Hey Hydra")}
                                         Text("Wake detections · ${state.wakeCount}",style=MaterialTheme.typography.bodySmall,color=Color(theme.muted))
                                     }
                                 }
                                 Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
                                     listOf("Voice engine" to 1,"Agent tools" to 2).forEach{(name,destination)->
-                                        Card(Modifier.weight(1f).clickable{tab=destination}){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text(if(destination==1)"≋" else "◇",color=Color(theme.accent),fontSize=24.sp);Text(name,fontWeight=FontWeight.Medium);Text("Manage →",color=Color(theme.muted),style=MaterialTheme.typography.bodySmall)}}
+                                        Card(Modifier.weight(1f).clickable{tab=destination},shape=RoundedCornerShape(18.dp),colors=CardDefaults.cardColors(containerColor=Color(theme.surface)),border=androidx.compose.foundation.BorderStroke(1.dp,Color(theme.muted).copy(alpha=.15f))){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){Icon(painterResource(if(destination==1)R.drawable.nav_voice else R.drawable.nav_agent),null,tint=Color(theme.accent),modifier=Modifier.size(28.dp));Text(name,fontWeight=FontWeight.SemiBold,fontSize=15.sp);Text("Manage settings",color=Color(theme.muted),style=MaterialTheme.typography.bodySmall)}}
                                     }
                                 }
                                 if(!defaultAssistant)OutlinedButton(onClick={selectAssistant()},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Set HYDRA as default assistant")}
@@ -387,7 +411,7 @@ class MainActivity : ComponentActivity() {
                             1->{
                                 Text("Voice & listening",style=MaterialTheme.typography.headlineLarge)
                                 Text("Speech engines, wake detection and microphone diagnostics.",color=Color(theme.muted))
-                                Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                                Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),shape=RoundedCornerShape(18.dp)){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                     Text(if(state.ready)"● MICROPHONE READY" else state.status,color=Color(theme.accent),fontWeight=FontWeight.Medium)
                                     Text("Wake detections: ${state.wakeCount}")
                                     if(state.followUp)Text("Follow-up · ${state.turnsLeft} commands remaining",color=Color(theme.accent))
@@ -413,7 +437,7 @@ class MainActivity : ComponentActivity() {
                                 AgentSettingsCard()
                 Text("02  /  Command library", style = MaterialTheme.typography.titleMedium)
                 listOf("A" to "Lock screen", "B" to "Mobile data · manual confirmation", "C" to "Hotspot · manual confirmation").forEach { (code, desc) ->
-                    Card(Modifier.fillMaxWidth()) { Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) { Text("CODE $code", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold); Spacer(Modifier.width(16.dp)); Text(desc) } }
+                    Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),shape=RoundedCornerShape(18.dp)) { Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) { Text("CODE $code", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold); Spacer(Modifier.width(16.dp)); Text(desc) } }
                 }
                 Text("03  /  Manual test", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(value = entry, onValueChange = { entry = it }, label = { Text("Enter a command") }, modifier = Modifier.fillMaxWidth())
@@ -421,7 +445,7 @@ class MainActivity : ComponentActivity() {
                     manualBusy=true
                     scope.launch{try{runDashboardCommand(entry.trim())}finally{manualBusy=false}}
                 }) { Text(if (manualBusy) "Executing…" else "Run command (stop listening first)") }
-                if(state.response.isNotBlank())Card(Modifier.fillMaxWidth()){
+                if(state.response.isNotBlank())Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),shape=RoundedCornerShape(18.dp)){
                     Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
                         Text("Command response",style=MaterialTheme.typography.titleMedium)
                         Text(state.response)
@@ -431,7 +455,7 @@ class MainActivity : ComponentActivity() {
 
 
                                 Text("Execution report",style=MaterialTheme.typography.titleMedium)
-                                Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                                Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),shape=RoundedCornerShape(18.dp)){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                                     val report=state.execution
                                     if(report.receipts.isEmpty())Text("No approved plan executed yet.",color=Color(theme.muted))
                                     else {
@@ -451,7 +475,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }}
                                 Text("Session activity",style=MaterialTheme.typography.titleMedium)
-                                Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                                Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),shape=RoundedCornerShape(18.dp)){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                     if(state.history.isEmpty())Text("No command results yet.",color=Color(theme.muted))else state.history.forEach{Text(it,style=MaterialTheme.typography.bodyMedium);HorizontalDivider()}
                                 }}
                             }
@@ -460,7 +484,7 @@ class MainActivity : ComponentActivity() {
                                 Text("Personalize your assistant and manage access.",color=Color(theme.muted))
                                 AppearanceCard(appearance)
                                 AiSettingsCard()
-                Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),shape=RoundedCornerShape(18.dp)) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Default assistant · ${if (defaultAssistant) "HYDRA selected" else "Not selected"}")
                     OutlinedButton(onClick = { selectAssistant() }, modifier = Modifier.fillMaxWidth()) { Text("Set HYDRA as default assistant") }
                     Text("Default assistant selection and Hey Hydra listening are separate. Enable Hey Hydra above and wait for MICROPHONE READY. Test on the home screen.")
@@ -469,7 +493,7 @@ class MainActivity : ComponentActivity() {
                     OutlinedButton(onClick = { VoiceService.stopAll(this@MainActivity) }, modifier = Modifier.fillMaxWidth()) { Text("Emergency stop") }
                 } }
                 Text("01  /  Permissions", style = MaterialTheme.typography.titleMedium)
-                Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),shape=RoundedCornerShape(18.dp)) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Screen lock admin · ${if (adminActive) "Enabled" else "Not enabled"}")
                     OutlinedButton(onClick = {
                         if (adminActive) {

@@ -16,7 +16,7 @@ enum class StudioTheme(val title:String,val edition:String,val description:Strin
         HydraPhase.SPEAKING->bright
     }
 }
-data class StudioPreferences(val theme:StudioTheme=StudioTheme.NEURAL,val reduceMotion:Boolean=false,val voice:Boolean=true,val glow:Boolean=true)
+data class StudioPreferences(val theme:StudioTheme=StudioTheme.NEURAL,val reduceMotion:Boolean=false,val voice:Boolean=true,val glow:Boolean=true,val initialColor:CorePalette=CorePalette.TEAL,val coreColor:CorePalette=initialColor)
 object StudioAppearance{
     private var initialized=false
     val flow=MutableStateFlow(StudioPreferences())
@@ -24,15 +24,21 @@ object StudioAppearance{
         if(initialized)return
         val p=ctx.getSharedPreferences("hydra_appearance",Context.MODE_PRIVATE)
         val theme=runCatching{StudioTheme.valueOf(p.getString("theme","NEURAL").orEmpty())}.getOrDefault(StudioTheme.NEURAL)
-        flow.value=StudioPreferences(theme,p.getBoolean("reduce_motion",false),p.getBoolean("voice",true),p.getBoolean("glow",true))
+        val fallback=when(theme){StudioTheme.NEURAL->CorePalette.TEAL;StudioTheme.AZURE->CorePalette.BLUE;StudioTheme.CRIMSON->CorePalette.ROSE}
+        val color=CorePalette.fromSaved(p.getString("initial_core_color",null),fallback)
+        flow.value=StudioPreferences(theme,p.getBoolean("reduce_motion",false),p.getBoolean("voice",true),p.getBoolean("glow",true),color,color)
         initialized=true
     }
     fun set(ctx:Context,value:StudioPreferences){
         initialize(ctx)
         ctx.getSharedPreferences("hydra_appearance",Context.MODE_PRIVATE).edit().putString("theme",value.theme.name)
-            .putBoolean("reduce_motion",value.reduceMotion).putBoolean("voice",value.voice).putBoolean("glow",value.glow).apply()
+            .putBoolean("reduce_motion",value.reduceMotion).putBoolean("voice",value.voice).putBoolean("glow",value.glow)
+            .putString("initial_core_color",value.initialColor.name).apply()
         flow.value=value
     }
+    fun chooseInitial(ctx:Context,color:CorePalette){initialize(ctx);set(ctx,flow.value.copy(initialColor=color,coreColor=color))}
+    fun cycleColor(ctx:Context){initialize(ctx);val old=flow.value;flow.value=old.copy(coreColor=old.coreColor.next())}
+    fun resetColor(ctx:Context){initialize(ctx);flow.value=flow.value.copy(coreColor=flow.value.initialColor)}
 }
 fun studioAlpha(color:Int,alpha:Int)=Color.argb(alpha.coerceIn(0,255),Color.red(color),Color.green(color),Color.blue(color))
 fun mixColor(a:Int,b:Int,f:Float):Int{
