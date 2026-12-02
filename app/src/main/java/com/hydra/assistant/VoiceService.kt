@@ -94,8 +94,14 @@ class VoiceService : Service(), RecognitionListener {
         idleJob?.cancel(); idleJob = scope.launch {
             delay(20000); wakeUntil = 0L
             State.flow.update { it.copy(phase = HydraPhase.IDLE, armed = false, liveText = "", micLevel = 0f, bands = List(8) { 0f }) }; speech?.setCommandMode(false)
-            if (!busy && (recording || nativeJob?.isActive == true)) {
-                cancelNative() if (onDemand) { State.status("Voice session expired"); stopSelf() } else State.status("Listening · say Hey Hydra") }
+            if (!busy && recording) {
+                if (onDemand) {
+                    State.status("Voice session expired")
+                    stopSelf()
+                } else {
+                    State.status("Listening · say Hey Hydra")
+                }
+            }
         }
     }
     private fun beginNative(){
@@ -130,7 +136,8 @@ class VoiceService : Service(), RecognitionListener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "STOP") { setWakeEnabled(this, false); State.status("HYDRA stopped"); HydraSession.dismiss(); stopSelf(); return START_NOT_STICKY }
         if (started && intent?.action == "MANUAL") {
-            if (!busy && recording) {
+            if (!busy && (recording || nativeJob?.isActive == true)) {
+                cancelNative()
                 val text = intent.getStringExtra("request").orEmpty()
                 if(options.testOnly){rememberTranscript(text);execute(text){"Speech test only. Heard: $text"};return START_NOT_STICKY}
                 when (val request = CommandParser.parse(text, true)) {
