@@ -23,7 +23,7 @@ class VoiceService : Service(), RecognitionListener {
     companion object {
         fun wakeEnabled(context: Context) = context.getSharedPreferences("hydra", 0).getBoolean("wake_enabled", false)
         fun setWakeEnabled(context: Context, enabled: Boolean) { context.getSharedPreferences("hydra", 0).edit().putBoolean("wake_enabled", enabled).apply() }
-        fun stopAll(context: Context) { setWakeEnabled(context, false); context.stopService(Intent(context, VoiceService::class.java)); AiRouter.clear(); HydraSession.dismiss(); State.status("HYDRA stopped") }
+        fun stopAll(context: Context) { setWakeEnabled(context, false); context.stopService(Intent(context, VoiceService::class.java)); AiRouter.resetConversation(); ScreenReader.cancel(); HydraSession.dismiss(); State.status("HYDRA stopped") }
     }
     private var partialWake = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -134,7 +134,7 @@ class VoiceService : Service(), RecognitionListener {
     private var dead = false
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == "STOP") { setWakeEnabled(this, false); State.status("HYDRA stopped"); HydraSession.dismiss(); stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == "STOP") { AiRouter.resetConversation(); ScreenReader.cancel(); setWakeEnabled(this, false); State.status("HYDRA stopped"); HydraSession.dismiss(); stopSelf(); return START_NOT_STICKY }
         if (started && intent?.action == "MANUAL") {
             if (!busy && (recording || nativeJob?.isActive == true)) {
                 cancelNative()
@@ -212,7 +212,7 @@ class VoiceService : Service(), RecognitionListener {
             State.flow.update { it.copy(heard = text) }
             if(options.testOnly)return@execute "Speech test only. Heard: $text"
             when(val parsed = CommandParser.parse(text, true)){
-                is Heard.Query -> if(parsed.kind in setOf("confirm action","cancel action")) "Use the confirmation button or wake HYDRA again to confirm." else AiRouter.query(this, parsed.kind)
+                is Heard.Query -> AiRouter.query(this, parsed.kind)
                 is Heard.Native -> if(parsed.action.startsWith("app:")) NativeActions.run(this,parsed.action) else AiRouter.ask(this,text)
                 Heard.Stop -> { setWakeEnabled(this,false); AiRouter.clear(); stopSelf(); "HYDRA stopped." }
                 else -> AiRouter.ask(this,text)
@@ -264,7 +264,7 @@ class VoiceService : Service(), RecognitionListener {
     override fun onError(exception: Exception?) { if (!dead && recording) fail("Microphone error: ${exception?.message}") }
     override fun onTimeout() { if (!dead) fail("Voice recognition stopped") }
     override fun onDestroy() {
-        dead = true; cancelNative(); scope.cancel(); speech?.cancel(); speech?.shutdown(); model?.close()
+        dead = true; ScreenReader.cancel(); AiRouter.resetConversation(); cancelNative(); scope.cancel(); speech?.cancel(); speech?.shutdown(); model?.close()
         voice?.close(); if (registered) unregisterReceiver(screenReceiver)
         State.flow.update { it.copy(phase = HydraPhase.IDLE, listening = false, armed = false, micLevel = 0f, bands = List(8) { 0f }, liveText = "", onDemand = false, suspended = false, ready = false, preview = "", status = if (it.status.startsWith("Listening") || it.status.startsWith("Wake")) "Stopped" else it.status) }
         stopForeground(STOP_FOREGROUND_REMOVE); super.onDestroy()

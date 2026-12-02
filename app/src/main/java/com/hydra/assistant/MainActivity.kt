@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF91C5FF), background = Color(0xFF10131B), surface = Color(0xFF1A2230), onSurface = Color(0xFFE4ECF8))) { Dashboard() }
         }
     }
+    private val contactsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> State.status(if(granted) "Contact lookup allowed" else "Contact lookup disabled") }
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> State.status(if (granted) "Flashlight permission granted" else "Flashlight permission not granted") }
     private val roleResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { State.status(if (HydraAssistantService.selected(this)) "HYDRA is your default assistant" else "Default assistant not changed") }
     private fun selectAssistant() {
@@ -139,6 +140,31 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    @Composable private fun AgentSettingsCard(){
+        val prefs=remember{getSharedPreferences("hydra",0)}
+        var screen by remember{mutableStateOf(prefs.getBoolean("assist_screen",false))}
+        val state by State.flow.collectAsState()
+        val scope=rememberCoroutineScope()
+        Card(Modifier.fillMaxWidth()){
+            Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Text("HYDRA Agent",style=MaterialTheme.typography.titleMedium)
+                Text("Review AI-generated action plans before execution. Messages and calls open a draft or dialer for your final approval.")
+                OutlinedButton(onClick={contactsPermission.launch(Manifest.permission.READ_CONTACTS)},modifier=Modifier.fillMaxWidth()){Text("Allow optional contact lookup")}
+                Text("Contacts are resolved locally, not uploaded. Your spoken request goes to your chosen AI gateway.",style=MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Text("Allow on-demand screen text inspection",modifier=Modifier.weight(1f))
+                    Switch(checked=screen,onCheckedChange={screen=it;prefs.edit().putBoolean("assist_screen",it).apply();if(!it)ScreenReader.cancel()})
+                }
+                Text("Uses Android assistant-provided view text only when requested. No screenshot, OCR, accessibility service or background capture.",style=MaterialTheme.typography.bodySmall)
+                if(state.planSteps.isNotEmpty()){
+                    Text("Pending plan")
+                    state.planSteps.forEachIndexed{i,step->Text("${i+1}. $step")}
+                    Text("Confirm from the assistant overlay to execute.")
+                }
+                OutlinedButton(onClick={AiRouter.resetConversation();State.status("Agent context cleared")},modifier=Modifier.fillMaxWidth()){Text("Clear agent context")}
+            }
+        }
+    }
     @Composable private fun Dashboard() {
         val state by State.flow.collectAsState()
         val scope = rememberCoroutineScope()
@@ -151,7 +177,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { while (true) { adminActive = DeviceControls.adminActive(this@MainActivity); defaultAssistant = HydraAssistantService.selected(this@MainActivity); delay(3000) } } }
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().background(Color(0xFF10131B)).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) { Image(painterResource(R.drawable.hydra_mark), contentDescription = "HYDRA logo", modifier = Modifier.size(48.dp)); Spacer(Modifier.width(8.dp)); Text("HYDRA / 09", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) }
+                Row(verticalAlignment = Alignment.CenterVertically) { Image(painterResource(R.drawable.hydra_mark), contentDescription = "HYDRA logo", modifier = Modifier.size(48.dp)); Spacer(Modifier.width(8.dp)); Text("HYDRA / 10", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) }
                 Text("Your voice.\nYour device.", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                 Text("NATIVE PERSONAL ASSISTANT", style = MaterialTheme.typography.labelMedium)
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
@@ -202,6 +228,7 @@ class MainActivity : ComponentActivity() {
                     OutlinedButton(onClick = { cameraPermission.launch(Manifest.permission.CAMERA) }, modifier = Modifier.fillMaxWidth()) { Text("Allow flashlight control") }
                     Text("Network toggles require Android confirmation. No privileged debugging service required.", style = MaterialTheme.typography.bodySmall)
                 } }
+                AgentSettingsCard()
                 AiSettingsCard()
                 SpeechSettingsCard()
                 Text("02  /  Command library", style = MaterialTheme.typography.titleMedium)

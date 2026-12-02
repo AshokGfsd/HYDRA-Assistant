@@ -31,6 +31,10 @@ class HydraAssistantService : VoiceInteractionService() {
             VoiceInteractionService.isActiveService(context, ComponentName(context, HydraAssistantService::class.java))
         }.getOrDefault(false)
         fun bound() = active != null
+        fun requestScreen():Boolean {
+            val service=active?.takeIf{selected(it)}?:return false
+            return runCatching{service.showSession(Bundle().apply{putBoolean("fromWake",true);putBoolean("screenRequest",true)},VoiceInteractionSession.SHOW_WITH_ASSIST)}.isSuccess
+        }
         fun launchInstalled(context: Context, intent: Intent): Boolean {
             val launcher = active?.takeIf { selected(it) } ?: context
             return runCatching {
@@ -109,7 +113,11 @@ class HydraSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
     init { setTheme(R.style.HydraGlassSession) }
     override fun onCreate() {
         super.onCreate()
-        setDisabledShowContext(SHOW_WITH_ASSIST or SHOW_WITH_SCREENSHOT)
+        setDisabledShowContext(SHOW_WITH_SCREENSHOT)
+    }
+    override fun onHandleAssist(state:AssistState){
+        super.onHandleAssist(state)
+        if(ScreenReader.requested()&&state.isFocused)ScreenReader.receive(ctx,state.assistStructure)
     }
     override fun onCreateContentView(): View {
         val view = HydraGlassOverlay(ctx, onSpeak = { startMic() }, onCommand = { manual(it) }, onSettings = {
@@ -143,6 +151,7 @@ class HydraSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
     }
     override fun onHide() {
         watcher?.cancel(); hud?.active(false)
+        ScreenReader.cancel()
         actionJob?.cancel()
         if (current === this) current = null
         val state = State.flow.value

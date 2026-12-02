@@ -79,6 +79,19 @@ object AiClient {
         val res = request(config, "/v1/health")
         return "Connected · ${res.optString("model", "model")} · multilingual speech ${if (res.optBoolean("speech")) "available" else "off"}"
     }
+    suspend fun plan(config: AiConfig, text: String, context: String): AgentPlan {
+        val body=JSONObject().put("text",text.take(1200)).put("context",context.take(500))
+        val res=request(config,"/v1/plan",body.toString().toByteArray(Charsets.UTF_8))
+        val steps=res.getJSONArray("steps")
+        require(steps.length()<=4)
+        val plan=AgentPlan(res.getString("reply").take(1000),(0 until steps.length()).map{i->
+            val s=steps.getJSONObject(i)
+            require(s.keys().asSequence().toSet()==setOf("tool","target","text"))
+            AgentStep(s.getString("tool"),s.getString("target"),s.getString("text"))
+        })
+        require(AgentPolicy.validate(plan.steps)==null)
+        return plan
+    }
     suspend fun ask(config: AiConfig, text: String): AiAnswer {
         val res = request(config, "/v1/intent", JSONObject().put("text", text.take(1200)).toString().toByteArray(Charsets.UTF_8))
         return AiAnswer(res.getString("reply").take(1000), res.getString("action"), res.optString("language", "en"))

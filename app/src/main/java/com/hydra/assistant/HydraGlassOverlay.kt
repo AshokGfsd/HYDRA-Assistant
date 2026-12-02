@@ -130,8 +130,9 @@ class HydraGlassOverlay(
         detail.text=when(phase){
             HydraPhase.LISTENING->state.liveText.ifBlank{if(state.speechEngine.isBlank())"Go ahead, I’m listening" else "Speak now · ${state.speechEngine}"}
             HydraPhase.THINKING,HydraPhase.PROCESSING->state.heard.take(160)
-            else->state.speechError.ifBlank{state.sessionError.ifBlank{state.pendingAction.ifBlank{state.heard.takeIf{it.isNotBlank()}?.let{"Heard: $it"} ?: ""}}}
+            else->state.speechError.ifBlank{state.sessionError.ifBlank{if(state.planSteps.isNotEmpty())state.planSteps.mapIndexed{i,s->"${i+1}. $s"}.joinToString("\n") else state.pendingAction.ifBlank{state.heard.takeIf{it.isNotBlank()}?.let{"Heard: $it"} ?: ""}}}
         }
+        detail.maxLines=if(state.planSteps.isNotEmpty())Int.MAX_VALUE else 5
         detail.visibility=if(detail.text.isNullOrBlank())View.GONE else View.VISIBLE
         confirmRow.visibility=if(state.pendingAction.isNotBlank()&&phase==HydraPhase.IDLE)View.VISIBLE else View.GONE
         networkKind=state.settingsRequest

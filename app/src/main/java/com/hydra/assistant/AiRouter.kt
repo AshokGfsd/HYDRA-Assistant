@@ -6,50 +6,61 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
 
 object AiRouter {
-    private val actions = mapOf("lock" to "Lock the phone", "data_on" to "Open mobile data settings to turn on", "data_off" to "Open mobile data settings to turn off",
-        "hotspot_on" to "Open hotspot settings to turn on", "hotspot_off" to "Open hotspot settings to turn off",
-        "torch_on" to "Turn on flashlight", "torch_off" to "Turn off flashlight", "volume_up" to "Increase media volume", "volume_down" to "Decrease media volume",
-        "internet_settings" to "Open Internet settings")
-    private var pending: String? = null
-    private var expires = 0L
-    fun clear() { pending = null; expires = 0; State.flow.update { it.copy(pendingAction = "") } }
-    suspend fun query(context: Context, kind: String): String = when (kind) {
-        "cancel action" -> { clear(); "Cancelled." }
-        "confirm action" -> {
-            val value = pending?.takeIf { SystemClock.elapsedRealtime() < expires }
+    private var pending:AgentPlan?=null
+    private var expires=0L
+    private var recentContext=""
+    private var contextTime=0L
+    fun clear(){pending=null;expires=0;State.flow.update{it.copy(pendingAction="",planSteps=emptyList())}}
+    fun resetConversation(){clear();recentContext="";contextTime=0}
+    suspend fun query(context:Context,kind:String):String=when(kind){
+        "cancel action"->{clear();"Cancelled."}
+        "confirm action"->{
+            val plan=pending?.takeIf{SystemClock.elapsedRealtime()<expires}
             clear()
-            if (value == null) "No pending action. Ask again." else if (context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true) "Unlock your phone first." else execute(context, value)
+            if(plan==null)"No pending plan. Ask again." else execute(context,plan)
         }
-        else -> LocalRequests.answer(context, kind)
+        "what is on my screen"->ScreenReader.read(context)
+        else->LocalRequests.answer(context,kind)
     }
-    private suspend fun execute(context: Context, action: String): String {
-        State.flow.update { it.copy(phase = HydraPhase.PROCESSING) }
-        return when (action) {
-            "lock" -> Executor.run(context, Command(listOf(Code.A), true))
-            "data_on", "data_off" -> Executor.run(context, Command(listOf(Code.B), action == "data_on"))
-            "hotspot_on", "hotspot_off" -> Executor.run(context, Command(listOf(Code.C), action == "hotspot_on"))
-            else -> NativeActions.run(context, action)
+    private suspend fun execute(ctx:Context,plan:AgentPlan):String {
+        AgentPolicy.validate(plan.steps)?.let{return it}
+        if(ctx.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked==true)return "Unlock your phone first."
+        State.flow.update{it.copy(phase=HydraPhase.PROCESSING)}
+        val results=mutableListOf<String>()
+        for((index,step) in plan.steps.withIndex()){
+            State.status("Step ${index+1}/${plan.steps.size}: ${step.tool}")
+            val result=AgentTools.run(ctx,step)
+            results+=result.message
+            // Do not retain phone numbers, message text, screen contents or transcripts as agent context.
+            State.log("Step ${index+1}: ${step.tool} · ${if(result.success)"accepted" else "failed"}")
+            if(!result.success)break
+            recentContext="Most recent completed tool request: ${step.tool}."
+            contextTime=SystemClock.elapsedRealtime()
         }
+        return results.joinToString(" ")
     }
-    suspend fun ask(context: Context, text: String): String {
+    suspend fun ask(context:Context,text:String):String{
         clear()
-        AppRequests.target(text)?.let { return NativeActions.run(context, "app:$it") }
-        val config = AiConfig.load(context)
-        if (!config.enabled || !config.valid()) return "AI is not configured. Use offline commands or enable Instabox AI in settings."
-        if (text.isBlank() || text.contains("[unk]")) return "I did not catch that. Try again."
-        if (context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true) return "Unlock your phone before sending a request to AI."
-        State.flow.update { it.copy(phase = HydraPhase.THINKING) }
-        return try {
-            val answer = AiClient.ask(config, text)
-            if (answer.action == "none") answer.reply.ifBlank { "I did not get an answer." }
-            else {
-                val label = actions[answer.action] ?: return "AI proposed an unsupported action. Nothing was executed."
-                pending = answer.action; expires = SystemClock.elapsedRealtime() + 30000
-                State.flow.update { it.copy(pendingAction = label) }
-                "$label? Say Hey Hydra, confirm action, or tap Confirm."
+        if(ScreenReader.isRequest(text))return ScreenReader.read(context)
+        AppRequests.target(text)?.let{return NativeActions.run(context,"app:$it")}
+        val config=AiConfig.load(context)
+        if(!config.enabled||!config.valid())return "AI is not configured. Enable Instabox AI."
+        if(text.isBlank()||text.contains("[unk]"))return "I did not catch that. Try again."
+        if(context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked==true)return "Unlock your phone before sending a request to AI."
+        State.flow.update{it.copy(phase=HydraPhase.THINKING)}
+        return try{
+            val contextHint=recentContext.takeIf{SystemClock.elapsedRealtime()-contextTime<300000}.orEmpty()
+            val plan=AiClient.plan(config,text,contextHint)
+            AgentPolicy.validate(plan.steps)?.let{return it}
+            if(plan.steps.isEmpty())plan.reply.ifBlank{"Please clarify your request."}
+            else{
+                pending=plan;expires=SystemClock.elapsedRealtime()+60000
+                val labels=plan.steps.map(AgentPolicy::label)
+                State.flow.update{it.copy(pendingAction="Review ${labels.size} action(s)",planSteps=labels)}
+                "Please review the ${labels.size} planned action(s). Tap Confirm or say confirm action."
             }
-        } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            "Instabox AI is unavailable. Offline commands still work."
+        }catch(e:CancellationException){throw e}catch(e:Exception){
+            "Agent planning unavailable or the proposed plan was invalid. Update the Instabox gateway and try again."
         }
     }
 }
