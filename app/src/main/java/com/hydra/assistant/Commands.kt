@@ -13,6 +13,38 @@ sealed interface Heard {
 
 /** Closed grammar: never execute arbitrary spoken text as a shell command. */
 object CommandParser {
+    /** Restrict decoding to supported command vocabulary. Unknown speech remains rejectable. */
+    fun voicePhrases(): List<String> = buildList {
+        add("[unk]")
+        add("hey assistant")
+        for (verb in listOf("activate", "active", "deactivate")) {
+            val letters = if (verb == "deactivate") listOf("b", "c") else listOf("a", "b", "c")
+            val combinations = buildList<List<String>> {
+                for (a in letters) {
+                    add(listOf(a))
+                    for (b in letters.filter { it != a }) {
+                        add(listOf(a, b))
+                        for (c in letters.filter { it != a && it != b }) add(listOf(a, b, c))
+                    }
+                }
+            }
+            for (codes in combinations) {
+                for (body in listOf(codes.joinToString(" and "), codes.joinToString(" and ") { "code $it" }.removePrefix("code ")).distinct()) {
+                    val command = "$verb code $body"
+                    add(command)
+                    add("hey assistant $command")
+                }
+            }
+        }
+        // Common letter-name recognition variants; parser still enforces an exact closed grammar.
+        for (verb in listOf("activate", "active", "deactivate")) {
+            for (letter in listOf("ay", "bee", "be", "see", "sea")) {
+                if (verb == "deactivate" && letter == "ay") continue
+                add("$verb code $letter")
+                add("hey assistant $verb code $letter")
+            }
+        }
+    }.distinct()
     fun parse(input: String, armed: Boolean = false): Heard {
         var text = input.lowercase(Locale.ROOT).trim().replace(Regex("[,.!?]"), " ")
             .replace(Regex("\\s+"), " ").trim()

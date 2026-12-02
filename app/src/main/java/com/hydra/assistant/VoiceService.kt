@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.update
 import org.json.JSONObject
+import org.json.JSONArray
 import org.vosk.Model
 import org.vosk.Recognizer
 import org.vosk.android.RecognitionListener
@@ -46,7 +47,7 @@ class VoiceService : Service(), RecognitionListener {
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stop).build()
         try { startForeground(11, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) }
         catch (e: Exception) { State.status("Cannot start microphone: ${e.javaClass.simpleName}"); stopSelf(); return START_NOT_STICKY }
-        State.flow.update { it.copy(listening = true, status = "Loading offline voice model…") }
+        State.flow.update { it.copy(listening = true, ready = false, preview = "", status = "Loading offline voice model…") }
         try {
             wakeLock = requireNotNull(getSystemService(PowerManager::class.java)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hydra:voice").apply { setReferenceCounted(false); acquire() }
             tts = TextToSpeech(this) { result ->
@@ -65,10 +66,10 @@ class VoiceService : Service(), RecognitionListener {
                 if (dead) { loaded.close() } else {
                     try {
                         model = loaded
-                        recognizer = Recognizer(loaded, 16000f)
+                        recognizer = Recognizer(loaded, 16000f, JSONArray(CommandParser.voicePhrases()).toString())
                         speech = SpeechService(recognizer!!, 16000f)
                         if (speech?.startListening(this) != true) error("Microphone unavailable")
-                        State.status("Listening · say Hey Assistant")
+                        State.flow.update { it.copy(ready = true, status = "Listening · say Hey Assistant") }
                     } catch (e: Exception) { fail("Voice engine: ${e.message}") }
                 }
             }, { e -> if (!dead) fail("Offline model missing or invalid. Run model setup. ${e.message}") })
@@ -92,10 +93,11 @@ class VoiceService : Service(), RecognitionListener {
         if (dead || busy) return
         val text = runCatching { JSONObject(hypothesis ?: "{}").optString("text") }.getOrDefault("")
         if (text.isBlank()) return
+        State.flow.update { it.copy(preview = if (it.diagnostics) text else "") }
         val armed = SystemClock.elapsedRealtime() < wakeUntil
         when (val heard = CommandParser.parse(text, armed)) {
             Heard.Ignore -> Unit // Never keep unrelated conversation.
-            Heard.Wake -> { wakeUntil = SystemClock.elapsedRealtime() + 10000; State.status("Wake word detected · say a code within 10 seconds"); scope.launch { delay(10000); if (!busy && SystemClock.elapsedRealtime() >= wakeUntil) State.status("Listening · say Hey Assistant") } }
+            Heard.Wake -> { wakeUntil = SystemClock.elapsedRealtime() + 15000; State.status("Wake word detected · say activate code A within 15 seconds"); scope.launch { delay(15000); if (!busy && SystemClock.elapsedRealtime() >= wakeUntil) State.status("Listening · say Hey Assistant") } }
             Heard.Invalid -> { wakeUntil = 0; State.status("Command not recognized · say Hey Assistant again") }
             is Heard.Execute -> {
                 wakeUntil = 0; busy = true; speech?.setPause(true)
@@ -104,14 +106,19 @@ class VoiceService : Service(), RecognitionListener {
             }
         }
     }
-    override fun onPartialResult(hypothesis: String?) { /* Partial text cannot trigger actions. */ }
+    override fun onPartialResult(hypothesis: String?) {
+        if (dead || busy || !State.flow.value.diagnostics) return
+        val partial = runCatching { JSONObject(hypothesis ?: "{}").optString("partial") }.getOrDefault("")
+        if (partial.isNotBlank()) State.flow.update { it.copy(preview = if (it.diagnostics) partial else "") }
+        // Diagnostics only: partial text cannot trigger actions.
+    }
     override fun onFinalResult(hypothesis: String?) { /* Don't execute after stopping. */ }
     override fun onError(exception: Exception?) { if (!dead) fail("Microphone error: ${exception?.message}") }
     override fun onTimeout() { if (!dead) fail("Voice recognition stopped") }
     override fun onDestroy() {
         dead = true; scope.cancel(); speech?.cancel(); speech?.shutdown(); recognizer?.close(); model?.close()
         tts?.stop(); tts?.shutdown(); wakeLock?.let { if (it.isHeld) it.release() }
-        State.flow.update { it.copy(listening = false, status = if (it.status.startsWith("Listening") || it.status.startsWith("Wake")) "Stopped" else it.status) }
+        State.flow.update { it.copy(listening = false, ready = false, preview = "", status = if (it.status.startsWith("Listening") || it.status.startsWith("Wake")) "Stopped" else it.status) }
         stopForeground(STOP_FOREGROUND_REMOVE); super.onDestroy()
     }
 }

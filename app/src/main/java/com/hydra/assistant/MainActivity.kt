@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -56,14 +57,22 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit) { while (true) { shizuku = ShizukuControls.granted(); adminActive = DeviceControls.adminActive(this@MainActivity); delay(750) } }
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().background(Color(0xFF10131B)).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("HYDRA / 02", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                Text("HYDRA / 03", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                 Text("Your voice.\nYour device.", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                 Text("OFFLINE PERSONAL ASSISTANT", style = MaterialTheme.typography.labelMedium)
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
                     Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(if (state.listening) "● LISTENING SERVICE ON" else "○ SERVICE OFF", color = if (state.listening) Color(0xFF8EE1AA) else Color(0xFFAAB5C9), fontWeight = FontWeight.SemiBold)
+                        Text(if (state.ready) "● MICROPHONE READY" else if (state.listening) "○ LOADING VOICE MODEL" else "○ SERVICE OFF", color = if (state.listening) Color(0xFF8EE1AA) else Color(0xFFAAB5C9), fontWeight = FontWeight.SemiBold)
                         Text("Hey Assistant", style = MaterialTheme.typography.headlineMedium)
                         Text(state.status)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Live voice diagnostics", modifier = Modifier.weight(1f))
+                            Switch(checked = state.diagnostics, onCheckedChange = { enabled -> State.flow.update { it.copy(diagnostics = enabled, preview = "") } })
+                        }
+                        if (state.diagnostics) {
+                            Text("Recognized: ${state.preview.ifBlank { "Waiting for speech…" }}", style = MaterialTheme.typography.bodyMedium)
+                            Text("Temporary on-screen text only. Turn off to clear.", style = MaterialTheme.typography.bodySmall)
+                        }
                         if (state.heard.isNotEmpty()) Text("Last command: ${state.heard}", style = MaterialTheme.typography.bodySmall)
                         Button(onClick = { if (state.listening) stopService(Intent(this@MainActivity, VoiceService::class.java)) else startVoice() }, modifier = Modifier.fillMaxWidth()) { Text(if (state.listening) "Stop listening" else "Start listening") }
                     }
