@@ -18,6 +18,7 @@
         <service android:name=".HydraRecognitionService" android:label="HYDRA command recognition" android:permission="android.permission.BIND_SPEECH_RECOGNITION_SERVICE" android:exported="true"><intent-filter><action android:name="android.speech.RecognitionService"/></intent-filter><meta-data android:name="android.speech" android:resource="@xml/hydra_recognition"/></service>
         <service android:name=".StopTile" android:label="Stop HYDRA" android:icon="@drawable/hydra_mark" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:exported="true"><intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter></service>
         <activity android:name=".VisionConsentActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@style/HydraCaptureConsent"/>
+        <activity android:name=".ChessPracticeActivity" android:exported="false" android:excludeFromRecents="true"/>
         <activity android:name=".VisionReviewActivity" android:exported="false" android:excludeFromRecents="true"/>
         <service android:name=".VisionCaptureService" android:exported="false" android:foregroundServiceType="mediaProjection"/>
         <service android:name=".HydraNotificationAccess" android:label="HYDRA media and notifications" android:exported="false" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"><intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter></service>

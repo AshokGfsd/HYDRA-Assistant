@@ -219,6 +219,10 @@ class MainActivity : ComponentActivity() {
                 Text("Try: ‘Search Maps for Chennai Central’ or ‘Open settings for YouTube’. Calendar drafts require you to set the date and time manually.",style=MaterialTheme.typography.bodySmall)
                 Text("On-demand screen controls: say ‘list screen controls’ or ‘find Search on my screen’. HYDRA reports available labels and states; it does not tap them.",style=MaterialTheme.typography.bodySmall)
                 HorizontalDivider()
+                Text("Chess intelligence",style=MaterialTheme.typography.titleMedium)
+                Text("Private practice board with Stockfish analysis, legal moves, undo and FEN import. Requires Instabox chess setup. No live-game assistance or external screen interaction.",style=MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick={ChessPractice.open(this@MainActivity)},modifier=Modifier.fillMaxWidth()){Text("Open chess practice")}
+                HorizontalDivider()
                 Text("Visual intelligence",style=MaterialTheme.typography.titleMedium)
                 val captureStatus by VisionStore.status.collectAsState()
                 Text(captureStatus,style=MaterialTheme.typography.bodySmall)

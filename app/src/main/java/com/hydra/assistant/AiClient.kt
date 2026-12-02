@@ -85,6 +85,20 @@ object AiClient {
         val payload=JSONObject().put("image",Base64.encodeToString(jpeg,Base64.NO_WRAP)).put("question",question)
         return request(config,"/v1/vision",payload.toString().toByteArray(Charsets.UTF_8)).getString("reply").trim().take(3000)
     }
+    suspend fun chess(config:AiConfig,fen:String,moves:List<String>,op:String="position",move:String=""):ChessPosition{
+        require(fen.length in 1..160 && moves.size<=200 && moves.all{ChessBoard.uci.matches(it)})
+        require(op in setOf("position","move","analyze") && if(op=="move")ChessBoard.uci.matches(move) else move.isEmpty())
+        val body=JSONObject().put("fen",fen).put("moves",org.json.JSONArray(moves)).put("op",op).put("move",move)
+        val res=request(config,"/v1/chess",body.toString().toByteArray(Charsets.UTF_8))
+        fun list(key:String):List<String>{
+            val arr=res.getJSONArray(key);require(arr.length()<=256)
+            return (0 until arr.length()).map{arr.getString(it)}
+        }
+        val p=ChessPosition(res.getString("fen"),list("moves"),list("legal"),res.getString("status").take(180),
+            res.getString("suggestion"),res.getString("suggestion_san").take(32),res.getString("last_san").take(32))
+        ChessBoard.validate(p,if(op=="move")moves+move else moves)
+        return p
+    }
     suspend fun plan(config: AiConfig, text: String, context: String): AgentPlan {
         val body=JSONObject().put("text",text.take(1200)).put("context",context.take(500))
         val res=request(config,"/v1/plan",body.toString().toByteArray(Charsets.UTF_8))

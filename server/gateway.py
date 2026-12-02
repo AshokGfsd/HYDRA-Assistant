@@ -7,6 +7,7 @@ TOKEN = os.environ.get("HYDRA_TOKEN", "")
 SPEECH = os.getenv("HYDRA_WHISPER", "")
 PORT = int(os.getenv("HYDRA_PORT", "8765"))
 VISION_ENABLED = os.getenv("HYDRA_VISION_ENABLED", "0") == "1"
+CHESS_ENABLED = os.getenv("HYDRA_CHESS_ENABLED", "0") == "1"
 VISION_MODEL = os.getenv("HYDRA_VISION_MODEL", MODEL)
 VISION_SCHEMA = {"type":"object","properties":{"reply":{"type":"string"}},"required":["reply"],"additionalProperties":False}
 ACTIONS = ["none","lock","data_on","data_off","hotspot_on","hotspot_off","torch_on","torch_off","volume_up","volume_down","internet_settings"]
@@ -189,21 +190,25 @@ class Handler(BaseHTTPRequestHandler):
                 models=json.loads(r.read(262144)).get("models",[])
             if not any(x.get("name")==MODEL or x.get("model")==MODEL for x in models):
                 return self.send_json(503,{"error":"configured model not installed"})
-            return self.send_json(200,{"model":MODEL,"speech":bool(SPEECH),"vision_enabled":VISION_ENABLED})
+            return self.send_json(200,{"model":MODEL,"speech":bool(SPEECH),"vision_enabled":VISION_ENABLED,"chess_enabled":CHESS_ENABLED})
         except Exception: return self.send_json(503,{"error":"ollama unavailable"})
     def do_POST(self):
         if not self.auth(): return self.send_json(401,{"error":"unauthorized"})
-        if self.path not in ("/v1/intent","/v1/transcribe","/v1/plan","/v1/vision"): return self.send_json(404,{"error":"not found"})
+        if self.path not in ("/v1/intent","/v1/transcribe","/v1/plan","/v1/vision","/v1/chess"): return self.send_json(404,{"error":"not found"})
         try: size=int(self.headers.get("Content-Length","0"))
         except ValueError: return self.send_json(400,{"error":"invalid length"})
-        max_size=1400000 if self.path=="/v1/vision" else (8192 if self.path in ("/v1/intent","/v1/plan") else 256000)
+        max_size=1400000 if self.path=="/v1/vision" else (8192 if self.path in ("/v1/intent","/v1/plan","/v1/chess") else 256000)
+        if self.path=="/v1/chess" and not CHESS_ENABLED:return self.send_json(503,{"error":"chess disabled"})
         if self.path=="/v1/vision" and not VISION_ENABLED:return self.send_json(503,{"error":"vision disabled"})
         if not 0<size<=max_size: return self.send_json(413,{"error":"invalid size"})
         raw=self.rfile.read(size)
         if len(raw)!=size: return self.send_json(400,{"error":"incomplete body"})
         if not LOCK.acquire(blocking=False): return self.send_json(429,{"error":"busy"})
         try:
-            if self.path=="/v1/vision":
+            if self.path=="/v1/chess":
+                from chess_practice import practice
+                result=practice(json.loads(raw))
+            elif self.path=="/v1/vision":
                 image,question=validate_vision(json.loads(raw))
                 result=vision_request(image,question)
             elif self.path=="/v1/plan":
