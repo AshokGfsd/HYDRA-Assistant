@@ -60,3 +60,6 @@ Install Stockfish via `sudo apt-get install stockfish`; in server install `.venv
 
 ## v0.18 Permission reduction
 Notification listener service and all notification-access UI, counts and cross-app media session enumeration have been removed. Standard AudioManager media keys remain available; they return DISPATCHED, not VERIFIED, and Android chooses the target player. No current-track metadata or notification summaries are available. Ordinary HYDRA foreground-service notifications remain. CI checks the packaged manifest for listener declarations. No changes to gateway endpoints, app identity, or installation protection settings. Installation acceptance still depends on Play Protect and device policy. Older notification-access documentation above describes historical releases only.
+
+## v0.19 planner reliability
+Shorter planner instructions and a 3072-token context budget reduce prompt truncation risk. No unrestricted touch permissions were added. Invalid plan responses execute nothing. Select HYDRA as the default assistant in Android settings; selection and native session readiness are distinct. Real model output, memory, latency and device behavior must be verified separately. Android Voice Access is an independent, user-controlled option for voice navigation; HYDRA does not control it.

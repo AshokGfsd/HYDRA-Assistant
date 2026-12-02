@@ -41,6 +41,16 @@ class PlanPolicy(unittest.TestCase):
         with patch("gateway.urllib.request.urlopen",side_effect=[response(bad),response(good)]) as mock:
             self.assertEqual(good,plan_request("A complex request"))
             self.assertEqual(2,mock.call_count)
+    def test_planner_context_budget(self):
+        import json
+        from unittest.mock import patch, MagicMock
+        r=MagicMock()
+        r.__enter__.return_value.read.return_value=json.dumps({"message":{"content":json.dumps({"reply":"OK","steps":[]})}}).encode()
+        with patch("gateway.urllib.request.urlopen",return_value=r) as mock:
+            plan_request("What can you do?")
+            body=json.loads(mock.call_args.args[0].data)
+            self.assertEqual(3072,body["options"]["num_ctx"])
+            self.assertIn("No arbitrary taps",body["messages"][0]["content"])
     def test_invalid_twice_safe(self):
         from unittest.mock import patch, MagicMock
         import json

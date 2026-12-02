@@ -34,7 +34,7 @@ class HydraAssistantService : VoiceInteractionService() {
         fun openManual(){
             val service=active?.takeIf{selected(it)}
             if(service==null){State.flow.update{it.copy(sessionError="Select HYDRA as default assistant first")};return}
-            runCatching{service.showSession(Bundle(),0)}.onFailure{State.flow.update{it.copy(sessionError="Assistant overlay unavailable")}}
+            runCatching{service.showSession(Bundle(),0)}.onSuccess{State.flow.update{it.copy(sessionError="")}}.onFailure{State.flow.update{it.copy(sessionError="Assistant overlay unavailable")}}
         }
         fun requestScreen():Boolean {
             val service=active?.takeIf{selected(it)}?:return false
@@ -58,6 +58,7 @@ class HydraAssistantService : VoiceInteractionService() {
     }
     override fun onReady() {
         super.onReady(); active = this
+        State.flow.update { it.copy(sessionError = "") }
         if (VoiceService.wakeEnabled(this) && !State.flow.value.listening && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             runCatching { ContextCompat.startForegroundService(this, Intent(this, VoiceService::class.java)) }
                 .onFailure { State.flow.update { state -> state.copy(sessionError = "Open HYDRA and tap Enable Hey Hydra") } }

@@ -72,12 +72,16 @@ class MainActivity : ComponentActivity() {
     }
     private val contactsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> State.status(if(granted) "Contact lookup allowed" else "Contact lookup disabled") }
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> State.status(if (granted) "Flashlight permission granted" else "Flashlight permission not granted") }
-    private val roleResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { State.status(if (HydraAssistantService.selected(this)) "HYDRA is your default assistant" else "Default assistant not changed") }
+    private val roleResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        val selected = HydraAssistantService.selected(this)
+        if(selected) State.flow.update { it.copy(sessionError = "") }
+        State.status(if (selected) "HYDRA is your default assistant" else "Default assistant not changed")
+    }
     private fun selectAssistant() {
         val manager = getSystemService(RoleManager::class.java)
         if (manager?.isRoleAvailable(RoleManager.ROLE_ASSISTANT) == true && !manager.isRoleHeld(RoleManager.ROLE_ASSISTANT)) {
             runCatching { roleResult.launch(manager.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT)) }.onFailure { runCatching { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) } }
-        } else runCatching { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }.onFailure { State.status("Select HYDRA in Settings > Default apps > Digital assistant") }
+        } else runCatching { startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }.onFailure { runCatching { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }.onFailure { State.status("Select HYDRA in Settings > Default apps > Digital assistant") } }
     }
     @Composable private fun AiSettingsCard() {
         val config = remember { AiConfig.load(this) }
