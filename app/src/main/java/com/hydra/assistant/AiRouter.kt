@@ -25,7 +25,7 @@ object AiRouter {
             if(plan==null)"No pending plan. Ask again." else execute(context,plan)
         }
         "media_now"->MediaAccess.nowPlaying(context)
-        "notification_summary"->HydraNotificationAccess.counts(context)
+        "notification_summary"->"Notification reading is not available. HYDRA no longer requests notification access."
         "media_next","media_previous","media_pause","media_resume"->if(executing)"Another plan is running." else execute(context,AgentPlan("",listOf(AgentStep(kind))))
         "open chess practice","chess practice"->ChessPractice.open(context)
         "what is on my screen"->ScreenReader.read(context)

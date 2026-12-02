@@ -21,7 +21,6 @@
         <activity android:name=".ChessPracticeActivity" android:exported="false" android:excludeFromRecents="true"/>
         <activity android:name=".VisionReviewActivity" android:exported="false" android:excludeFromRecents="true"/>
         <service android:name=".VisionCaptureService" android:exported="false" android:foregroundServiceType="mediaProjection"/>
-        <service android:name=".HydraNotificationAccess" android:label="HYDRA media and notifications" android:exported="false" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"><intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter></service>
         <service android:name=".VoiceService" android:exported="false" android:foregroundServiceType="microphone" />
         <receiver android:name=".HydraDeviceAdmin" android:exported="true" android:permission="android.permission.BIND_DEVICE_ADMIN" android:label="HYDRA screen lock" android:description="@string/admin_description"><meta-data android:name="android.app.device_admin" android:resource="@xml/device_admin"/><intent-filter><action android:name="android.app.action.DEVICE_ADMIN_ENABLED"/></intent-filter></receiver>
     </application>
