@@ -12,9 +12,16 @@ class CommandParserTest {
         assertTrue(phrases.contains("hey assistant activate code a"))
         assertTrue(phrases.contains("activate code b and code c"))
         assertTrue(phrases.contains("hey assistant deactivate code b and c"))
-        for (phrase in phrases.filter { it != "[unk]" && it != "hey assistant" }) {
-            assertTrue(phrase, CommandParser.parse(phrase, true) is Heard.Execute)
+        for (phrase in phrases.filter { it != "[unk]" && it != "hey assistant" && it != "hey hydra" }) {
+            assertTrue(phrase, CommandParser.parse(phrase, true).let { it is Heard.Execute || it is Heard.Query || it is Heard.Stop })
         }
+    }
+    @Test fun newWakeAndNaturalLanguage() {
+        assertEquals(Heard.Wake, CommandParser.parse("Hey Hydra"))
+        assertEquals(Heard.Execute(Command(listOf(Code.A), true)), CommandParser.parse("Hey Hydra lock my phone"))
+        assertEquals(Heard.Stop, CommandParser.parse("Hey Hydra stop listening"))
+        assertEquals(Heard.Query("battery level"), CommandParser.parse("Hey Hydra battery level"))
+        assertEquals(Heard.Ignore, CommandParser.parse("lock my phone"))
     }
     @Test fun wakeOnly() { assertEquals(Heard.Wake, CommandParser.parse("Hey Assistant")) }
     @Test fun lock() { assertEquals(Heard.Execute(Command(listOf(Code.A), true)), CommandParser.parse("Hey Assistant, activate Code A")) }

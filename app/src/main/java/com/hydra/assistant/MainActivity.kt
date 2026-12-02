@@ -1,6 +1,7 @@
 package com.hydra.assistant
 
 import android.Manifest
+import android.app.role.RoleManager
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.ActivityNotFoundException
@@ -45,25 +46,34 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF91C5FF), background = Color(0xFF10131B), surface = Color(0xFF1A2230), onSurface = Color(0xFFE4ECF8))) { Dashboard() }
         }
     }
+    private val roleResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { State.status(if (HydraAssistantService.selected(this)) "HYDRA is your default assistant" else "Default assistant not changed") }
+    private fun selectAssistant() {
+        val manager = getSystemService(RoleManager::class.java)
+        if (manager?.isRoleAvailable(RoleManager.ROLE_ASSISTANT) == true && !manager.isRoleHeld(RoleManager.ROLE_ASSISTANT)) {
+            runCatching { roleResult.launch(manager.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT)) }.onFailure { runCatching { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) } }
+        } else runCatching { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }.onFailure { State.status("Select HYDRA in Settings > Default apps > Digital assistant") }
+    }
     @Composable private fun Dashboard() {
         val state by State.flow.collectAsState()
         val scope = rememberCoroutineScope()
         var shizuku by remember { mutableStateOf(false) }
         var adminActive by remember { mutableStateOf(false) }
-        var entry by remember { mutableStateOf("Hey Assistant, activate code B and C") }
+        var entry by remember { mutableStateOf("Hey Hydra, activate code B and C") }
         var manualBusy by remember { mutableStateOf(false) }
         val prefs = remember { getSharedPreferences("hydra", 0) }
+        var screenOffVoice by remember { mutableStateOf(prefs.getBoolean("screen_off_voice", false)) }
+        var defaultAssistant by remember { mutableStateOf(HydraAssistantService.selected(this)) }
         var lockedData by remember { mutableStateOf(prefs.getBoolean("locked_data", false)) }
-        LaunchedEffect(Unit) { while (true) { shizuku = ShizukuControls.granted(); adminActive = DeviceControls.adminActive(this@MainActivity); delay(750) } }
+        LaunchedEffect(Unit) { while (true) { shizuku = ShizukuControls.granted(); adminActive = DeviceControls.adminActive(this@MainActivity); defaultAssistant = HydraAssistantService.selected(this@MainActivity); delay(3000) } }
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().background(Color(0xFF10131B)).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("HYDRA / 03", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                Text("HYDRA / 04", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                 Text("Your voice.\nYour device.", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                 Text("OFFLINE PERSONAL ASSISTANT", style = MaterialTheme.typography.labelMedium)
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
                     Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(if (state.ready) "● MICROPHONE READY" else if (state.listening) "○ LOADING VOICE MODEL" else "○ SERVICE OFF", color = if (state.listening) Color(0xFF8EE1AA) else Color(0xFFAAB5C9), fontWeight = FontWeight.SemiBold)
-                        Text("Hey Assistant", style = MaterialTheme.typography.headlineMedium)
+                        Text(if (state.ready) "● MICROPHONE READY" else if (state.suspended) "○ BATTERY SAVER · MIC PAUSED" else if (state.listening) "○ LOADING VOICE MODEL" else "○ SERVICE OFF", color = if (state.listening) Color(0xFF8EE1AA) else Color(0xFFAAB5C9), fontWeight = FontWeight.SemiBold)
+                        Text("Hey Hydra", style = MaterialTheme.typography.headlineMedium)
                         Text(state.status)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Live voice diagnostics", modifier = Modifier.weight(1f))
@@ -77,6 +87,14 @@ class MainActivity : ComponentActivity() {
                         Button(onClick = { if (state.listening) stopService(Intent(this@MainActivity, VoiceService::class.java)) else startVoice() }, modifier = Modifier.fillMaxWidth()) { Text(if (state.listening) "Stop listening" else "Start listening") }
                     }
                 }
+                Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Default assistant · ${if (defaultAssistant) "HYDRA selected" else "Not selected"}")
+                    OutlinedButton(onClick = { selectAssistant() }, modifier = Modifier.fillMaxWidth()) { Text("Set HYDRA as default assistant") }
+                    Text("Use the Android assistant gesture for a short voice session without continuous listening.")
+                    Row(verticalAlignment = Alignment.CenterVertically) { Text("Listen with screen off (uses more power)", modifier = Modifier.weight(1f)); Switch(checked = screenOffVoice, onCheckedChange = { screenOffVoice = it; prefs.edit().putBoolean("screen_off_voice", it).apply(); stopService(Intent(this@MainActivity, VoiceService::class.java)); State.status("Listening stopped · restart to apply power mode") }) }
+                    Text("Default: screen-off microphone pause; no permanent CPU wake lock.")
+                    OutlinedButton(onClick = { HydraSession.dismiss(); stopService(Intent(this@MainActivity, VoiceService::class.java)); State.status("HYDRA stopped") }, modifier = Modifier.fillMaxWidth()) { Text("Emergency stop") }
+                } }
                 Text("01  /  Permissions", style = MaterialTheme.typography.titleMedium)
                 Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Screen lock admin · ${if (adminActive) "Enabled" else "Not enabled"}")
@@ -106,7 +124,12 @@ class MainActivity : ComponentActivity() {
                 OutlinedTextField(value = entry, onValueChange = { entry = it }, label = { Text("Enter full command") }, modifier = Modifier.fillMaxWidth())
                 Button(enabled = !manualBusy && !state.listening, modifier = Modifier.fillMaxWidth(), onClick = {
                     val parsed = CommandParser.parse(entry)
-                    if (parsed is Heard.Execute) { manualBusy = true; scope.launch { try { State.status(Executor.run(this@MainActivity, parsed.command)) } finally { manualBusy = false } } } else State.status("Invalid command. Include Hey Assistant and a valid code.")
+                    when (parsed) {
+                        is Heard.Execute -> { manualBusy = true; scope.launch { try { State.status(Executor.run(this@MainActivity, parsed.command)) } finally { manualBusy = false } } }
+                        is Heard.Query -> State.status(LocalRequests.answer(this@MainActivity, parsed.kind))
+                        Heard.Stop -> { stopService(Intent(this@MainActivity, VoiceService::class.java)); State.status("HYDRA stopped") }
+                        else -> State.status("Invalid command. Include Hey Hydra and a supported request.")
+                    }
                 }) { Text(if (manualBusy) "Executing…" else "Run command (stop listening first)") }
                 Text("04  /  Session activity", style = MaterialTheme.typography.titleMedium)
                 if (state.history.isEmpty()) Text("No command results yet.") else state.history.forEach { Text(it, style = MaterialTheme.typography.bodyMedium); HorizontalDivider() }

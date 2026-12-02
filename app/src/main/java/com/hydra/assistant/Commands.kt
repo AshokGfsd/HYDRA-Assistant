@@ -8,6 +8,8 @@ sealed interface Heard {
     data object Wake : Heard
     data object Ignore : Heard
     data object Invalid : Heard
+    data class Query(val kind: String) : Heard
+    data object Stop : Heard
     data class Execute(val command: Command) : Heard
 }
 
@@ -17,6 +19,7 @@ object CommandParser {
     fun voicePhrases(): List<String> = buildList {
         add("[unk]")
         add("hey assistant")
+        add("hey hydra")
         for (verb in listOf("activate", "active", "deactivate")) {
             val letters = if (verb == "deactivate") listOf("b", "c") else listOf("a", "b", "c")
             val combinations = buildList<List<String>> {
@@ -44,14 +47,24 @@ object CommandParser {
                 add("hey assistant $verb code $letter")
             }
         }
+        for (phrase in natural.keys + queries + listOf("stop listening", "stop hydra")) {
+            add(phrase); add("hey assistant $phrase")
+        }
+        addAll(toList().filter { it.startsWith("hey assistant ") }.map { it.replaceFirst("hey assistant", "hey hydra") })
     }.distinct()
+    private val natural = mapOf("lock my phone" to "activate code a", "lock screen" to "activate code a", "turn on mobile data" to "activate code b", "turn off mobile data" to "deactivate code b", "turn on hotspot" to "activate code c", "turn off hotspot" to "deactivate code c", "turn on mobile data and hotspot" to "activate code b and c")
+    private val queries = listOf("what time is it", "what is the date", "battery level", "what can you do")
     fun parse(input: String, armed: Boolean = false): Heard {
         var text = input.lowercase(Locale.ROOT).trim().replace(Regex("[,.!?]"), " ")
             .replace(Regex("\\s+"), " ").trim()
-        val wake = text == "hey assistant" || text.startsWith("hey assistant ")
-        if (wake) text = text.removePrefix("hey assistant").trim()
+        val prefix = listOf("hey hydra", "hey assistant").firstOrNull { text == it || text.startsWith("$it ") }
+        val wake = prefix != null
+        if (prefix != null) text = text.removePrefix(prefix).trim()
         if (!wake && !armed) return Heard.Ignore
         if (text.isEmpty()) return Heard.Wake
+        if (text in setOf("stop hydra", "stop listening")) return Heard.Stop
+        if (text in queries) return Heard.Query(text)
+        text = natural[text] ?: text
         val match = Regex("^(activate|active|deactivate) code (.+)$").matchEntire(text) ?: return Heard.Invalid
         val enabled = match.groupValues[1] != "deactivate"
         val parts = match.groupValues[2].split(" and ")
