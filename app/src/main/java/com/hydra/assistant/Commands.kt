@@ -9,6 +9,7 @@ sealed interface Heard {
     data object Ignore : Heard
     data object Invalid : Heard
     data class Query(val kind: String) : Heard
+    data class Native(val action: String) : Heard
     data object Stop : Heard
     data class Execute(val command: Command) : Heard
 }
@@ -47,7 +48,7 @@ object CommandParser {
                 add("hey assistant $verb code $letter")
             }
         }
-        for (phrase in natural.keys + queries + listOf("stop listening", "stop hydra")) {
+        for (phrase in natural.keys + queries + NativePhrases.values.keys + listOf("stop listening", "stop hydra", "confirm action", "cancel action")) {
             add(phrase); add("hey assistant $phrase")
         }
         addAll(toList().filter { it.startsWith("hey assistant ") }.map { it.replaceFirst("hey assistant", "hey hydra") })
@@ -65,7 +66,8 @@ object CommandParser {
         if (!wake && !armed) return Heard.Ignore
         if (text.isEmpty()) return Heard.Wake
         if (text in setOf("stop hydra", "stop listening")) return Heard.Stop
-        if (text in queries) return Heard.Query(text)
+        if (text in queries || text in setOf("confirm action", "cancel action")) return Heard.Query(text)
+        NativePhrases.values[text]?.let { return Heard.Native(it) }
         text = natural[text] ?: text
         val match = Regex("^(activate|active|deactivate) code (.+)$").matchEntire(text) ?: return Heard.Invalid
         val enabled = match.groupValues[1] != "deactivate"
@@ -83,4 +85,8 @@ object CommandParser {
         // Lock last so network actions complete before the screen locks.
         return Heard.Execute(Command(codes.sortedBy { if (it == Code.A) 3 else if (it == Code.B) 0 else 1 }, enabled))
     }
+}
+
+object NativePhrases {
+    val values = mapOf("turn on flashlight" to "torch_on", "turn off flashlight" to "torch_off", "increase volume" to "volume_up", "decrease volume" to "volume_down", "open wifi settings" to "internet_settings", "open internet settings" to "internet_settings")
 }

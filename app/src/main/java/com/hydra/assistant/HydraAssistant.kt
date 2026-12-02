@@ -76,25 +76,23 @@ class HydraSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
     private fun manual(text: String) {
         if (actionJob?.isActive == true) return
         val request = CommandParser.parse(text, true)
-        if (request !is Heard.Execute && request !is Heard.Query && request != Heard.Stop) {
-            State.status("Unsupported command. Try lock my phone or battery level."); return
-        }
         if (request == Heard.Stop) { VoiceService.stopAll(ctx); hide(); return }
         if (State.flow.value.listening) {
             runCatching { ctx.startService(Intent(ctx, VoiceService::class.java).setAction("MANUAL").putExtra("request", text)) }.onFailure { State.status("Could not send command") }
             return
         }
-        State.flow.update { it.copy(armed = false, liveText = "", response = "", heard = text, status = "Executing command…") }
+        State.flow.update { it.copy(phase = HydraPhase.PROCESSING, armed = false, liveText = "", response = "", heard = text, status = "Executing command…") }
         actionJob = scope.launch {
             val answer = try {
                 when (request) {
                     is Heard.Execute -> Executor.run(ctx, request.command)
-                    is Heard.Query -> LocalRequests.answer(ctx, request.kind)
-                    else -> "Unsupported command"
+                    is Heard.Query -> AiRouter.query(ctx, request.kind)
+                    is Heard.Native -> NativeActions.run(ctx, request.action)
+                    else -> AiRouter.ask(ctx, text)
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { "Command failed: ${e.javaClass.simpleName}" }
-            State.flow.update { it.copy(response = answer, status = answer) }
+            State.flow.update { it.copy(phase = HydraPhase.IDLE, response = answer, status = answer) }
         }
     }
     init { setTheme(R.style.HydraGlassSession) }
@@ -106,6 +104,10 @@ class HydraSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
         val view = HydraGlassOverlay(ctx, onSpeak = { startMic() }, onCommand = { manual(it) }, onSettings = {
             runCatching { startAssistantActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             hide()
+        }, onNetwork = { kind ->
+            val intent = DeviceControls.settingsIntent(kind).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { startAssistantActivity(intent) }.onFailure { runCatching { DeviceControls.openNetwork(ctx,kind) } }
+            State.flow.update { it.copy(settingsRequest = "") }; hide()
         }, onClose = { hide() }, onStop = {
             actionJob?.cancel(); VoiceService.stopAll(ctx); hide()
         })
@@ -133,7 +135,8 @@ class HydraSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
         actionJob?.cancel()
         if (current === this) current = null
         val state = State.flow.value
-        State.flow.update { it.copy(overlayVisible = false, liveText = "", micLevel = 0f) }
+        AiRouter.clear()
+        State.flow.update { it.copy(phase = HydraPhase.IDLE, overlayVisible = false, liveText = "", micLevel = 0f, bands = List(8) { 0f }, settingsRequest = "") }
         if (state.onDemand) ctx.stopService(Intent(ctx, VoiceService::class.java))
         else if (state.listening) runCatching { ctx.startService(Intent(ctx, VoiceService::class.java).setAction("DISARM")) }
         super.onHide()

@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
@@ -51,6 +52,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF91C5FF), background = Color(0xFF10131B), surface = Color(0xFF1A2230), onSurface = Color(0xFFE4ECF8))) { Dashboard() }
         }
     }
+    private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> State.status(if (granted) "Flashlight permission granted" else "Flashlight permission not granted") }
     private val roleResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { State.status(if (HydraAssistantService.selected(this)) "HYDRA is your default assistant" else "Default assistant not changed") }
     private fun selectAssistant() {
         val manager = getSystemService(RoleManager::class.java)
@@ -58,23 +60,50 @@ class MainActivity : ComponentActivity() {
             runCatching { roleResult.launch(manager.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT)) }.onFailure { runCatching { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) } }
         } else runCatching { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }.onFailure { State.status("Select HYDRA in Settings > Default apps > Digital assistant") }
     }
+    @Composable private fun AiSettingsCard() {
+        val config = remember { AiConfig.load(this) }
+        var url by remember { mutableStateOf(config.url) }
+        var token by remember { mutableStateOf(config.token) }
+        var enabled by remember { mutableStateOf(config.enabled) }
+        var remoteSpeech by remember { mutableStateOf(config.remoteSpeech) }
+        var testing by remember { mutableStateOf(false) }
+        var result by remember { mutableStateOf("") }
+        val scope = rememberCoroutineScope()
+        Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("Instabox AI", style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) { Text("Enable AI conversation", modifier = Modifier.weight(1f)); Switch(checked = enabled, onCheckedChange = { enabled = it }) }
+            OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("HTTPS gateway URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = token, onValueChange = { token = it }, label = { Text("Gateway access token") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+            Row(verticalAlignment = Alignment.CenterVertically) { Text("Multilingual server speech (optional)", modifier = Modifier.weight(1f)); Switch(checked = remoteSpeech, onCheckedChange = { remoteSpeech = it }) }
+            Text("When enabled, only speech after the wake word is sent to your server. Local English wake and offline commands remain available when this is off.", style = MaterialTheme.typography.bodySmall)
+            Button(enabled = !testing, onClick = {
+                val next = AiConfig(url.trim().trimEnd('/'), token.trim(), enabled, remoteSpeech && enabled)
+                if (enabled && !next.valid()) { result = "Enter an HTTPS URL and access token"; return@Button }
+                runCatching { AiConfig.save(this@MainActivity, next) }.onSuccess { result = "Saved"; VoiceService.stopAll(this@MainActivity); State.status("AI settings saved. Enable Hey Hydra again.") }.onFailure { result = "Could not save secure settings" }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Save AI settings") }
+            OutlinedButton(enabled = !testing, onClick = {
+                val next = AiConfig(url.trim().trimEnd('/'), token.trim(), true, remoteSpeech)
+                if (!next.valid()) { result = "Enter an HTTPS URL and access token"; return@OutlinedButton }
+                testing = true; scope.launch { try { result = AiClient.health(next) } catch (e: Exception) { result = "Connection failed: check URL, token and server" } finally { testing = false } }
+            }, modifier = Modifier.fillMaxWidth()) { Text(if (testing) "Checking…" else "Test connection") }
+            if (result.isNotBlank()) Text(result, style = MaterialTheme.typography.bodySmall)
+        } }
+    }
     @Composable private fun Dashboard() {
         val state by State.flow.collectAsState()
         val scope = rememberCoroutineScope()
-        var shizuku by remember { mutableStateOf(false) }
         var adminActive by remember { mutableStateOf(false) }
         var entry by remember { mutableStateOf("Hey Hydra, activate code B and C") }
         var manualBusy by remember { mutableStateOf(false) }
         val prefs = remember { getSharedPreferences("hydra", 0) }
         var screenOffVoice by remember { mutableStateOf(prefs.getBoolean("screen_off_voice", false)) }
         var defaultAssistant by remember { mutableStateOf(HydraAssistantService.selected(this)) }
-        var lockedData by remember { mutableStateOf(prefs.getBoolean("locked_data", false)) }
-        LaunchedEffect(Unit) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { while (true) { shizuku = ShizukuControls.granted(); adminActive = DeviceControls.adminActive(this@MainActivity); defaultAssistant = HydraAssistantService.selected(this@MainActivity); delay(3000) } } }
+        LaunchedEffect(Unit) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { while (true) { adminActive = DeviceControls.adminActive(this@MainActivity); defaultAssistant = HydraAssistantService.selected(this@MainActivity); delay(3000) } } }
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().background(Color(0xFF10131B)).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) { Image(painterResource(R.drawable.hydra_mark), contentDescription = "HYDRA logo", modifier = Modifier.size(48.dp)); Spacer(Modifier.width(8.dp)); Text("HYDRA / 06", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) }
+                Row(verticalAlignment = Alignment.CenterVertically) { Image(painterResource(R.drawable.hydra_mark), contentDescription = "HYDRA logo", modifier = Modifier.size(48.dp)); Spacer(Modifier.width(8.dp)); Text("HYDRA / 07", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) }
                 Text("Your voice.\nYour device.", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                Text("OFFLINE PERSONAL ASSISTANT", style = MaterialTheme.typography.labelMedium)
+                Text("NATIVE PERSONAL ASSISTANT", style = MaterialTheme.typography.labelMedium)
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
                     Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(if (state.ready) "● MICROPHONE READY" else if (state.suspended) "○ BATTERY SAVER · MIC PAUSED" else if (state.listening) "○ LOADING VOICE MODEL" else "○ SERVICE OFF", color = if (state.listening) Color(0xFF8EE1AA) else Color(0xFFAAB5C9), fontWeight = FontWeight.SemiBold)
@@ -119,29 +148,30 @@ class MainActivity : ComponentActivity() {
                         catch (e: ActivityNotFoundException) { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
                     }, modifier = Modifier.fillMaxWidth()) { Text("Open hotspot settings") }
                     Text("Code C requests a manual hotspot change; HYDRA cannot toggle it directly.", style = MaterialTheme.typography.bodySmall)
-                    Text("Shizuku · ${if (shizuku) "Authorized" else "Not authorized"}")
-                    OutlinedButton(onClick = { if (ShizukuControls.available()) ShizukuControls.request() else State.status("Install/start Shizuku using wireless debugging, then retry") }, modifier = Modifier.fillMaxWidth()) { Text("Grant Shizuku access") }
-                    Row(verticalAlignment = Alignment.CenterVertically) { Text("Allow Code B while locked (any voice)", modifier = Modifier.weight(1f)); Switch(checked = lockedData, onCheckedChange = { lockedData = it; prefs.edit().putBoolean("locked_data", it).apply() }) }
-                    Text("Voice is not authentication. Keep locked-screen data control off unless you accept that anyone nearby can trigger it.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { DeviceControls.openNetwork(this@MainActivity, "internet") }, modifier = Modifier.fillMaxWidth()) { Text("Open mobile data / Wi-Fi settings") }
+                    OutlinedButton(onClick = { cameraPermission.launch(Manifest.permission.CAMERA) }, modifier = Modifier.fillMaxWidth()) { Text("Allow flashlight control") }
+                    Text("Network toggles require Android confirmation. No privileged debugging service required.", style = MaterialTheme.typography.bodySmall)
                 } }
+                AiSettingsCard()
                 Text("02  /  Command library", style = MaterialTheme.typography.titleMedium)
-                listOf("A" to "Lock screen", "B" to "Mobile data · ON / OFF", "C" to "Hotspot · manual confirmation").forEach { (code, desc) ->
+                listOf("A" to "Lock screen", "B" to "Mobile data · manual confirmation", "C" to "Hotspot · manual confirmation").forEach { (code, desc) ->
                     Card(Modifier.fillMaxWidth()) { Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) { Text("CODE $code", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold); Spacer(Modifier.width(16.dp)); Text(desc) } }
                 }
                 Text("03  /  Manual test", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(value = entry, onValueChange = { entry = it }, label = { Text("Enter full command") }, modifier = Modifier.fillMaxWidth())
                 Button(enabled = !manualBusy && !state.listening, modifier = Modifier.fillMaxWidth(), onClick = {
-                    val parsed = CommandParser.parse(entry)
+                    val parsed = CommandParser.parse(entry, true)
                     when (parsed) {
                         is Heard.Execute -> { manualBusy = true; scope.launch { try { State.status(Executor.run(this@MainActivity, parsed.command)) } finally { manualBusy = false } } }
-                        is Heard.Query -> State.status(LocalRequests.answer(this@MainActivity, parsed.kind))
+                        is Heard.Query -> { manualBusy = true; scope.launch { try { State.status(AiRouter.query(this@MainActivity, parsed.kind)) } finally { manualBusy = false } } }
+                        is Heard.Native -> State.status(NativeActions.run(this@MainActivity, parsed.action))
                         Heard.Stop -> VoiceService.stopAll(this@MainActivity)
-                        else -> State.status("Invalid command. Include Hey Hydra and a supported request.")
+                        else -> { manualBusy = true; scope.launch { try { State.status(AiRouter.ask(this@MainActivity, entry)) } finally { manualBusy = false } } }
                     }
                 }) { Text(if (manualBusy) "Executing…" else "Run command (stop listening first)") }
                 Text("04  /  Session activity", style = MaterialTheme.typography.titleMedium)
                 if (state.history.isEmpty()) Text("No command results yet.") else state.history.forEach { Text(it, style = MaterialTheme.typography.bodyMedium); HorizontalDivider() }
-                Text("Audio stays on this device. No audio recordings saved. Stop the service to release the microphone.", style = MaterialTheme.typography.bodySmall)
+                Text("Wake audio stays on device. Optional server speech sends only the utterance after wake; AI sends request text. No recordings saved. Stop to release the microphone.", style = MaterialTheme.typography.bodySmall)
             }
         }
     }

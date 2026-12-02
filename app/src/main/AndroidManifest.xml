@@ -1,11 +1,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <queries><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent></queries>
-    <application android:label="HYDRA Assistant" android:allowBackup="false" android:theme="@style/AppTheme" android:icon="@mipmap/hydra_icon" android:roundIcon="@mipmap/hydra_icon">
+    <application android:label="HYDRA Assistant" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@style/AppTheme" android:icon="@mipmap/hydra_icon" android:roundIcon="@mipmap/hydra_icon">
         <activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
         <service android:name=".HydraAssistantService" android:label="HYDRA" android:permission="android.permission.BIND_VOICE_INTERACTION" android:exported="true"><intent-filter><action android:name="android.service.voice.VoiceInteractionService"/></intent-filter><meta-data android:name="android.voice_interaction" android:resource="@xml/hydra_interaction"/></service>
         <service android:name=".HydraSessionService" android:permission="android.permission.BIND_VOICE_INTERACTION" android:exported="true"/>
@@ -13,6 +17,5 @@
         <service android:name=".StopTile" android:label="Stop HYDRA" android:icon="@drawable/hydra_mark" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:exported="true"><intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter></service>
         <service android:name=".VoiceService" android:exported="false" android:foregroundServiceType="microphone" />
         <receiver android:name=".HydraDeviceAdmin" android:exported="true" android:permission="android.permission.BIND_DEVICE_ADMIN" android:label="HYDRA screen lock" android:description="@string/admin_description"><meta-data android:name="android.app.device_admin" android:resource="@xml/device_admin"/><intent-filter><action android:name="android.app.action.DEVICE_ADMIN_ENABLED"/></intent-filter></receiver>
-        <provider android:name="rikka.shizuku.ShizukuProvider" android:authorities="${applicationId}.shizuku" android:enabled="true" android:exported="true" android:multiprocess="false" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
     </application>
 </manifest>

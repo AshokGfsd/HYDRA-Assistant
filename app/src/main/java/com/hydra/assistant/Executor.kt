@@ -15,8 +15,8 @@ object Executor {
                 val locked = requireNotNull(context.getSystemService(KeyguardManager::class.java)).isKeyguardLocked
                 when (code) {
                     Code.A -> DeviceControls.lock(context)
-                    Code.B -> if (locked && !context.getSharedPreferences("hydra", 0).getBoolean("locked_data", false)) "Code B: unlock phone first (lock-screen data control disabled)" else ShizukuControls.setData(context, command.enable)
-                    Code.C -> DeviceControls.requestHotspot(context, command.enable)
+                    Code.B -> if (locked) "Unlock your phone to change mobile data." else DeviceControls.requestInternet(context, command.enable)
+                    Code.C -> if (locked) "Unlock your phone to change hotspot." else DeviceControls.requestHotspot(context, command.enable)
                 }
             } catch (e: CancellationException) { throw e } catch (e: Exception) { "Code $code: ${e.javaClass.simpleName}" }
             results += result

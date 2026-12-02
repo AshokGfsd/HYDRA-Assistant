@@ -12,158 +12,228 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import kotlin.math.*
 
-/** Transparent native assistant surface: previous app stays visible, no captured screenshot. */
+/** A native translucent assistant session: no screen capture or simulated audio. */
 class HydraGlassOverlay(
     private val ctx: Context,
     private val onSpeak: () -> Unit,
     private val onCommand: (String) -> Unit,
     private val onSettings: () -> Unit,
+    private val onNetwork: (String) -> Unit,
     private val onClose: () -> Unit,
     private val onStop: () -> Unit
 ) : FrameLayout(ctx) {
-    private val ice = 0xFFF2FCFF.toInt()
-    private val aqua = 0xFF73F3FF.toInt()
-    private val soft = 0xFFC1DCE5.toInt()
-    private val edge = GlassEdge(ctx)
-    private val wave = GlassVoiceWave(ctx)
+    private val ice = 0xFFF0F9FF.toInt()
+    private val aqua = 0xFF7DEBFF.toInt()
+    private val muted = 0xFF9EBCCB.toInt()
+    private val edge = AuroraEdge(ctx)
+    private val core = ResonanceView(ctx)
     private val panel = LinearLayout(ctx)
-    private val title = label("HYDRA", 12f, aqua, true)
-    private val status = label("How can I help?", 20f, ice, false)
-    private val detail = label("", 12f, soft, false)
+    private val label = text("HYDRA", 11f, aqua, true)
+    private val headline = text("How can I help?", 22f, ice, false)
+    private val detail = text("", 13f, muted, false)
     private val input = EditText(ctx)
     private val inputRow = LinearLayout(ctx)
-    private val mic = button("●", onSpeak, true)
+    private val confirmRow = LinearLayout(ctx)
+    private val network = button("Open Android settings", { onNetwork(networkKind) })
+    private val mic = button("Speak", onSpeak, true)
+    private var networkKind = ""
+    private var lastPhase = HydraPhase.IDLE
     private var shown = false
-    private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
-    private fun rounded(fill: Int, radius: Int, border: Int = 0): GradientDrawable =
-        GradientDrawable().apply { setColor(fill); cornerRadius = dp(radius).toFloat(); if(border != 0) setStroke(dp(1), border) }
-    private fun label(value: String, sp: Float, tint: Int, bold: Boolean) = TextView(ctx).apply {
-        text = value; textSize = sp; setTextColor(tint); gravity = Gravity.CENTER
-        typeface = Typeface.create(if(bold) "sans-serif-medium" else "sans-serif", Typeface.NORMAL)
-        includeFontPadding = false; setPadding(dp(5), dp(4), dp(5), dp(4))
+    private fun dp(n:Int)=(n*resources.displayMetrics.density+.5f).toInt()
+    private fun shape(fill:Int,radius:Int,border:Int=0)=GradientDrawable().apply{
+        setColor(fill);cornerRadius=dp(radius).toFloat();if(border!=0)setStroke(dp(1),border)
     }
-    private fun button(value: String, callback: () -> Unit, primary: Boolean = false) = label(value, if(primary) 22f else 13f, if(primary) 0xFF031B24.toInt() else ice, true).apply {
-        val bg = rounded(if(primary) aqua else 0x332D94B3, 25, if(primary) 0 else 0x4840DDFE)
-        background = RippleDrawable(ColorStateList.valueOf(0x6653E7FF), bg, null)
-        minHeight = dp(48); isClickable = true; isFocusable = true
-        setOnClickListener { callback() }
+    private fun text(value:String,sp:Float,color:Int,bold:Boolean)=TextView(ctx).apply{
+        text=value;textSize=sp;setTextColor(color);gravity=Gravity.CENTER
+        typeface=Typeface.create(if(bold)"sans-serif-medium" else "sans-serif",Typeface.NORMAL)
+        includeFontPadding=false;setPadding(dp(6),dp(4),dp(6),dp(4))
     }
-    private fun line(view: View, height: Int = -2, top: Int = 0) {
-        panel.addView(view, LinearLayout.LayoutParams(-1, if(height < 0) height else dp(height)).apply { topMargin = dp(top) })
+    private fun button(value:String,action:()->Unit,primary:Boolean=false)=text(value,13f,if(primary)0xFF08212B.toInt() else ice,true).apply{
+        background=RippleDrawable(ColorStateList.valueOf(0x557DEBFF),shape(if(primary)aqua else 0x2637B7DE,25,if(primary)0 else 0x334B9DB5),null)
+        minHeight=dp(48);isClickable=true;isFocusable=true;setOnClickListener{action()}
     }
-    init {
-        setBackgroundColor(Color.TRANSPARENT)
-        setOnClickListener { onClose() }
-        addView(edge, FrameLayout.LayoutParams(-1, -1))
-        val body = FrameLayout(ctx).apply {
-            background = rounded(0xE010252D.toInt(), 34, 0x6654E8FF)
-            elevation = dp(10).toFloat()
-            isClickable = true
-        }
-        addView(body, FrameLayout.LayoutParams(-1,-2, Gravity.BOTTOM).apply { setMargins(dp(14), dp(10), dp(14), dp(24)) })
-        val scroll = ScrollView(ctx).apply { isVerticalScrollBarEnabled = false; isFillViewport = false }
-        body.addView(scroll, FrameLayout.LayoutParams(-1,-2))
-        panel.orientation = LinearLayout.VERTICAL
-        panel.gravity = Gravity.CENTER_HORIZONTAL
-        panel.setPadding(dp(15), dp(12), dp(15), dp(14))
-        scroll.addView(panel, FrameLayout.LayoutParams(-1,-2))
-        val top = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val logo = ImageView(ctx).apply { setImageResource(R.drawable.hydra_mark); contentDescription = "HYDRA"; scaleType = ImageView.ScaleType.FIT_CENTER }
-        top.addView(logo, LinearLayout.LayoutParams(dp(32),dp(32)))
-        title.gravity = Gravity.START or Gravity.CENTER_VERTICAL
-        title.letterSpacing = .15f
-        top.addView(title, LinearLayout.LayoutParams(0,dp(32),1f))
-        top.addView(button("Stop", onStop), LinearLayout.LayoutParams(dp(60),dp(42)))
-        top.addView(button("×", onClose).apply { contentDescription = "Close assistant"; textSize=24f }, LinearLayout.LayoutParams(dp(42),dp(42)).apply { marginStart=dp(6) })
-        line(top)
-        line(status,top=6)
-        line(detail,top=4)
-        line(wave,44,4)
-        val quick = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        for ((name,cmd) in listOf("Lock" to "lock my phone","Data" to "turn on mobile data","Battery" to "battery level")) {
-            val chip = button(name,{onCommand(cmd)})
-            if(name=="Data") {
-                chip.contentDescription = "Mobile data on; long press for off"
-                chip.setOnLongClickListener { onCommand("turn off mobile data"); true }
+    private fun line(view:View,height:Int=-2,top:Int=0){
+        panel.addView(view,LinearLayout.LayoutParams(-1,if(height<0)height else dp(height)).apply{topMargin=dp(top)})
+    }
+    private fun rowButton(row:LinearLayout,view:View,weight:Float=1f){
+        row.addView(view,LinearLayout.LayoutParams(0,dp(48),weight).apply{marginStart=dp(3);marginEnd=dp(3)})
+    }
+    init{
+        setBackgroundColor(Color.TRANSPARENT);setOnClickListener{onClose()}
+        addView(edge,FrameLayout.LayoutParams(-1,-1))
+        val body=FrameLayout(ctx).apply{
+            background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0xE0132935.toInt(),0xE809141F.toInt(),0xEC102332.toInt())).apply{
+                cornerRadius=dp(32).toFloat();setStroke(dp(1),0x668EDCF5)
             }
-            quick.addView(chip,LinearLayout.LayoutParams(0,dp(43),1f).apply{setMargins(dp(3),0,dp(3),0)})
+            elevation=dp(16).toFloat();isClickable=true
         }
-        line(quick,top=3)
-        val controls = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            background = rounded(0x99030B12.toInt(),32)
-            setPadding(dp(5),dp(5),dp(5),dp(5))
+        addView(body,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM).apply{setMargins(dp(14),dp(10),dp(14),dp(22))})
+        val scroll=ScrollView(ctx).apply{isVerticalScrollBarEnabled=false;isFillViewport=false}
+        body.addView(scroll,FrameLayout.LayoutParams(-1,-2))
+        panel.orientation=LinearLayout.VERTICAL;panel.gravity=Gravity.CENTER_HORIZONTAL
+        panel.setPadding(dp(14),dp(10),dp(14),dp(14))
+        scroll.addView(panel,FrameLayout.LayoutParams(-1,-2))
+        val header=LinearLayout(ctx).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
+        val logo=ImageView(ctx).apply{setImageResource(R.drawable.hydra_mark);contentDescription="HYDRA";scaleType=ImageView.ScaleType.FIT_CENTER}
+        header.addView(logo,LinearLayout.LayoutParams(dp(30),dp(30)))
+        label.letterSpacing=.17f;label.gravity=Gravity.START or Gravity.CENTER_VERTICAL
+        header.addView(label,LinearLayout.LayoutParams(0,dp(38),1f))
+        header.addView(button("×",onClose).apply{textSize=22f;contentDescription="Close assistant";setOnLongClickListener{onStop();true}},LinearLayout.LayoutParams(dp(48),dp(48)))
+        line(header)
+        line(core,112,0)
+        line(headline,top=0);line(detail,top=5)
+        detail.maxLines=5
+        confirmRow.orientation=LinearLayout.HORIZONTAL
+        rowButton(confirmRow,button("Cancel",{onCommand("cancel action")}))
+        rowButton(confirmRow,button("Confirm",{onCommand("confirm action")},true))
+        confirmRow.visibility=View.GONE;line(confirmRow,top=9)
+        network.visibility=View.GONE;line(network,48,8)
+        val controls=LinearLayout(ctx).apply{
+            orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
+            background=shape(0x99030B12.toInt(),30,0x225DDAF2);setPadding(dp(4),dp(4),dp(4),dp(4))
         }
-        controls.addView(button("+", {
-            inputRow.visibility = if(inputRow.visibility==View.VISIBLE) View.GONE else View.VISIBLE
-            if(inputRow.visibility==View.VISIBLE){input.requestFocus(); (ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.showSoftInput(input,InputMethodManager.SHOW_IMPLICIT)}
-        }).apply{ textSize=24f;contentDescription="Type a command" },LinearLayout.LayoutParams(dp(46),dp(52)))
-        controls.addView(label("Ask HYDRA",18f,ice,false).apply{gravity=Gravity.START or Gravity.CENTER_VERTICAL;setOnClickListener{onSpeak()}},LinearLayout.LayoutParams(0,dp(52),1f))
+        controls.addView(button("+",{
+            inputRow.visibility=if(inputRow.visibility==View.VISIBLE)View.GONE else View.VISIBLE
+            if(inputRow.visibility==View.VISIBLE){input.requestFocus();(ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.showSoftInput(input,InputMethodManager.SHOW_IMPLICIT)}
+        }).apply{textSize=22f;contentDescription="Type a request"},LinearLayout.LayoutParams(dp(48),dp(48)))
+        controls.addView(text("Ask HYDRA",16f,ice,false).apply{gravity=Gravity.START or Gravity.CENTER_VERTICAL;setOnClickListener{onSpeak()}},LinearLayout.LayoutParams(0,dp(48),1f))
         mic.contentDescription="Speak to HYDRA"
-        controls.addView(mic,LinearLayout.LayoutParams(dp(52),dp(52)))
-        controls.addView(button("⚙",onSettings).apply{ textSize=22f;contentDescription="HYDRA settings" },LinearLayout.LayoutParams(dp(46),dp(52)).apply{marginStart=dp(5)})
-        line(controls,top=8)
-        inputRow.orientation=LinearLayout.HORIZONTAL; inputRow.gravity=Gravity.CENTER_VERTICAL;inputRow.visibility=View.GONE
-        input.hint="Type a command";input.setHintTextColor(soft);input.setTextColor(ice);input.setSingleLine(true)
-        inputRow.addView(input,LinearLayout.LayoutParams(0,dp(48),1f))
+        controls.addView(mic,LinearLayout.LayoutParams(dp(68),dp(48)))
+        controls.addView(button("⚙",onSettings).apply{textSize=20f;contentDescription="Settings"},LinearLayout.LayoutParams(dp(48),dp(48)).apply{marginStart=dp(4)})
+        line(controls,top=12)
+        inputRow.orientation=LinearLayout.HORIZONTAL;inputRow.gravity=Gravity.CENTER_VERTICAL;inputRow.visibility=View.GONE
+        input.hint="Type a request";input.setTextColor(ice);input.setHintTextColor(muted);input.setSingleLine(true)
+        inputRow.addView(input,LinearLayout.LayoutParams(0,dp(50),1f))
         inputRow.addView(button("Send",{
-            val request=input.text.toString().trim()
-            if(request.isNotBlank()){onCommand(request);input.text.clear();inputRow.visibility=View.GONE;(ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(input.windowToken,0)}
-        }),LinearLayout.LayoutParams(dp(65),dp(48)))
+            val value=input.text.toString().trim()
+            if(value.isNotBlank()){onCommand(value);input.text.clear();inputRow.visibility=View.GONE;(ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(input.windowToken,0)}
+        },true),LinearLayout.LayoutParams(dp(68),dp(48)))
         line(inputRow,top=6)
     }
     fun active(value:Boolean){
-        shown=value;edge.active=value;wave.active=value
-        if(!value){inputRow.visibility=View.GONE;input.text.clear()}
+        shown=value;edge.active=value;core.active=value
+        if(value){panel.alpha=0f;panel.translationY=dp(12).toFloat();panel.animate().alpha(1f).translationY(0f).setDuration(190).start()}
+        else{panel.animate().cancel();inputRow.visibility=View.GONE;input.text.clear()}
     }
     fun render(state:AssistantState){
-        val listening=state.armed&&state.ready
-        val processing=state.status.startsWith("Executing")
-        title.text=when{listening&&state.status.startsWith("Wake word")->"HYDRA · WAKE DETECTED";listening->"HYDRA · LISTENING";processing->"HYDRA · PROCESSING";state.listening&&!state.ready->"HYDRA · STARTING";else->"HYDRA"}
-        status.text=when{processing->"Working on it…";listening->"How can I help?";state.response.isNotBlank()->state.response;else->state.status}
-        detail.text=when{listening->state.liveText.ifBlank{"Say a command"};else->state.sessionError.ifBlank{state.heard.take(100)}}
-        detail.visibility=if(detail.text.isNullOrBlank()) View.GONE else View.VISIBLE
-        mic.text=if(listening)"◉" else "●"
-        mic.isEnabled=!processing
-        edge.update(listening||processing,state.micLevel)
-        wave.update(listening,state.micLevel)
+        val phase=state.phase
+        label.text=when(phase){HydraPhase.IDLE->"HYDRA";HydraPhase.LISTENING->"HYDRA · LISTENING";HydraPhase.THINKING->"HYDRA · THINKING";HydraPhase.PROCESSING->"HYDRA · PROCESSING";HydraPhase.SPEAKING->"HYDRA · SPEAKING"}
+        headline.text=when(phase){
+            HydraPhase.LISTENING->"How can I help?"
+            HydraPhase.THINKING->"Thinking…"
+            HydraPhase.PROCESSING->"Working on it…"
+            HydraPhase.SPEAKING->state.response.ifBlank{"Speaking…"}
+            HydraPhase.IDLE->state.response.ifBlank{if(state.listening&&!state.ready)"Starting voice engine…" else "How can I help?"}
+        }
+        detail.text=when(phase){
+            HydraPhase.LISTENING->state.liveText.ifBlank{"Go ahead, I’m listening"}
+            HydraPhase.THINKING,HydraPhase.PROCESSING->state.heard.take(160)
+            else->state.sessionError.ifBlank{if(state.pendingAction.isNotBlank())state.pendingAction else ""}
+        }
+        detail.visibility=if(detail.text.isNullOrBlank())View.GONE else View.VISIBLE
+        confirmRow.visibility=if(state.pendingAction.isNotBlank()&&phase==HydraPhase.IDLE)View.VISIBLE else View.GONE
+        networkKind=state.settingsRequest
+        network.visibility=if(networkKind.isNotBlank()&&phase==HydraPhase.IDLE)View.VISIBLE else View.GONE
+        mic.text=if(phase==HydraPhase.LISTENING)"Live" else "Speak"
+        mic.isEnabled=phase==HydraPhase.IDLE||phase==HydraPhase.LISTENING
+        if(lastPhase!=phase){lastPhase=phase;headline.animate().cancel();headline.alpha=.65f;headline.animate().alpha(1f).setDuration(150).start()}
+        core.update(phase,state.micLevel,state.bands)
+        edge.update(phase,state.micLevel)
+    }
+}
+private fun tint(phase:HydraPhase):Int=when(phase){
+    HydraPhase.IDLE->0xFF4DADC6.toInt()
+    HydraPhase.LISTENING->0xFF6FE9FF.toInt()
+    HydraPhase.THINKING->0xFF9C8CFF.toInt()
+    HydraPhase.PROCESSING->0xFF62F5CE.toInt()
+    HydraPhase.SPEAKING->0xFFA1D5FF.toInt()
+}
+private fun alpha(c:Int,a:Int)=Color.argb(a.coerceIn(0,255),Color.red(c),Color.green(c),Color.blue(c))
+
+/** Transparent edge illumination. No full-screen opaque layer. */
+private class AuroraEdge(ctx:Context):View(ctx){
+    private val p=Paint(Paint.ANTI_ALIAS_FLAG);private val rect=RectF()
+    private var phase=HydraPhase.IDLE;private var level=0f
+    var active=false;set(v){field=v;invalidate()}
+    fun update(next:HydraPhase,mic:Float){if(phase!=next||abs(level-mic)>.025f){phase=next;level=mic;invalidate()}}
+    override fun onDraw(c:Canvas){
+        val w=width.toFloat();val h=height.toFloat();if(!active||w<=0||h<=0)return
+        val audio=phase==HydraPhase.LISTENING||phase==HydraPhase.SPEAKING
+        val color=tint(phase);val opacity=if(audio)(85+85*level).toInt()else if(phase==HydraPhase.IDLE)45 else 105
+        val a=alpha(color,opacity);val z=Color.TRANSPARENT;val band=max(12f,w*.075f)
+        p.style=Paint.Style.FILL
+        p.shader=LinearGradient(0f,0f,band,0f,a,z,Shader.TileMode.CLAMP);c.drawRect(0f,0f,band,h,p)
+        p.shader=LinearGradient(w,0f,w-band,0f,a,z,Shader.TileMode.CLAMP);c.drawRect(w-band,0f,w,h,p)
+        p.shader=LinearGradient(0f,0f,0f,band,a,z,Shader.TileMode.CLAMP);c.drawRect(0f,0f,w,band,p)
+        p.shader=LinearGradient(0f,h,0f,h-band*1.6f,a,z,Shader.TileMode.CLAMP);c.drawRect(0f,h-band*1.6f,w,h,p)
+        p.shader=null;p.style=Paint.Style.STROKE;p.strokeWidth=max(1f,w*.002f);p.color=alpha(color,opacity+30)
+        rect.set(p.strokeWidth,p.strokeWidth,w-p.strokeWidth,h-p.strokeWidth);c.drawRoundRect(rect,w*.04f,w*.04f,p)
     }
 }
 
-/** Low-cost edge illumination: only the visible edges are drawn, center stays transparent. */
-private class GlassEdge(ctx:Context):View(ctx){
-    private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rect=RectF()
-    private var listening=false;private var level=0f
+/** Listening/speaking geometry is driven by RMS + eight measured FFT bands.
+ * Thinking and processing use state animations, not simulated speech.
+ */
+private class ResonanceView(ctx:Context):View(ctx){
+    private val p=Paint(Paint.ANTI_ALIAS_FLAG)
+    private val path=Path();private val rect=RectF()
+    private var phase=HydraPhase.IDLE;private var level=0f;private var smooth=0f
+    private val target=FloatArray(8);private val current=FloatArray(8)
     var active=false
         set(v){field=v;invalidate()}
-    fun update(on:Boolean,mic:Float){listening=on;level=mic;invalidate()}
-    override fun onDraw(c:Canvas){
-        val w=width.toFloat();val h=height.toFloat();if(w<=0||h<=0||!active)return
-        val strength=(if(listening) .72f+level*.28f else .45f).coerceIn(0f,1f)
-        val glow=(130*strength).toInt()
-        val a=Color.argb(glow,53,226,255);val z=Color.TRANSPARENT;val band=(w*.095f).coerceAtLeast(12f)
-        paint.style=Paint.Style.FILL
-        paint.shader=LinearGradient(0f,0f,band,0f,a,z,Shader.TileMode.CLAMP);c.drawRect(0f,0f,band,h,paint)
-        paint.shader=LinearGradient(w,0f,w-band,0f,a,z,Shader.TileMode.CLAMP);c.drawRect(w-band,0f,w,h,paint)
-        paint.shader=LinearGradient(0f,0f,0f,band,a,z,Shader.TileMode.CLAMP);c.drawRect(0f,0f,w,band,paint)
-        paint.shader=LinearGradient(0f,h,0f,h-band*2f,Color.argb(glow,36,141,235),z,Shader.TileMode.CLAMP);c.drawRect(0f,h-band*2,w,h,paint)
-        paint.shader=null;paint.style=Paint.Style.STROKE;paint.strokeWidth=max(1f,w*.003f);paint.color=Color.argb((190*strength).toInt(),120,242,255)
-        rect.set(paint.strokeWidth,paint.strokeWidth,w-paint.strokeWidth,h-paint.strokeWidth);c.drawRoundRect(rect,w*.035f,w*.035f,paint)
+    fun update(next:HydraPhase,mic:Float,bands:List<Float>){
+        val changed=phase!=next
+        phase=next;level=mic.coerceIn(0f,1f)
+        for(i in target.indices)target[i]=bands.getOrElse(i){0f}.coerceIn(0f,1f)
+        if(changed||next!=HydraPhase.IDLE)invalidate()
     }
-}
-private class GlassVoiceWave(ctx:Context):View(ctx){
-    private val p=Paint(Paint.ANTI_ALIAS_FLAG);private var listening=false;private var level=0f;private var smooth=0f
-    var active=false
-        set(v){field=v;invalidate()}
-    fun update(on:Boolean,mic:Float){listening=on;level=if(on)mic else 0f;invalidate()}
     override fun onDraw(c:Canvas){
-        val w=width.toFloat();val h=height.toFloat();if(w<=0||h<=0||!active)return
-        smooth+=(level-smooth)*.28f
-        val t=(SystemClock.uptimeMillis()%2200L)/2200f*2*PI
-        val aqua=0xFF73F3FF.toInt();p.style=Paint.Style.FILL
-        for(i in 0..34){val x=w*.12f+w*.76f*i/34;val env=1f-abs(i-17)/18f;val amp=h*(.055f+if(listening) smooth*.40f*env*(.5f+.5f*abs(sin(t+i*.55)).toFloat()) else .01f)
-            p.color=Color.argb((80+env*160).toInt(),Color.red(aqua),Color.green(aqua),Color.blue(aqua));val bw=max(1.4f,w*.005f);c.drawRoundRect(x-bw,h/2-amp,x+bw,h/2+amp,bw,bw,p)}
-        if(active&&listening&&isShown)postInvalidateDelayed(50L)
+        val w=width.toFloat();val h=height.toFloat();if(!active||w<=0||h<=0)return
+        val color=tint(phase);val x=w*.5f;val y=h*.5f;val r=h*.29f
+        val audio=phase==HydraPhase.LISTENING||phase==HydraPhase.SPEAKING
+        smooth+=(if(audio)level-smooth else -smooth)*.32f
+        for(i in current.indices)current[i]+=((if(audio)target[i]else 0f)-current[i])*.32f
+        val t=(SystemClock.uptimeMillis()%6000L)/6000f*360f
+        p.style=Paint.Style.FILL
+        p.shader=RadialGradient(x,y,r*(1.9f+smooth*.25f),intArrayOf(alpha(color,if(audio)(55+smooth*100).toInt()else 55),alpha(color,16),Color.TRANSPARENT),floatArrayOf(0f,.52f,1f),Shader.TileMode.CLAMP)
+        c.drawCircle(x,y,r*2.1f,p);p.shader=null
+        p.style=Paint.Style.STROKE;p.strokeWidth=max(1f,h*.009f);p.color=alpha(color,70)
+        c.drawCircle(x,y,r*1.47f,p)
+        when{
+            audio->{
+                // Each sector uses a measured frequency band's energy; no synthetic volume.
+                for(layer in 0..2){
+                    path.reset()
+                    for(i in 0..128){
+                        val angle=i*2*PI/128
+                        val b=(i%128)/16f;val k=b.toInt()%8;val mix=b-k
+                        val amp=current[k]*(1-mix)+current[(k+1)%8]*mix
+                        val radius=r*(.82f+layer*.20f+smooth*.24f+amp*.48f)
+                        val px=x+(cos(angle)*radius).toFloat();val py=y+(sin(angle)*radius).toFloat()
+                        if(i==0)path.moveTo(px,py)else path.lineTo(px,py)
+                    }
+                    path.close();p.strokeWidth=max(1.2f,h*(.012f+layer*.003f));p.color=alpha(color,105+layer*48);c.drawPath(path,p)
+                }
+                p.style=Paint.Style.FILL
+                for(i in 0 until 8){
+                    val a=(i*2*PI/8-PI/2)
+                    val rr=r*(1.55f+current[i]*.40f)
+                    p.color=alpha(color,(45+current[i]*205).toInt())
+                    c.drawCircle(x+(cos(a)*rr).toFloat(),y+(sin(a)*rr).toFloat(),max(1.2f,h*(.012f+current[i]*.018f)),p)
+                }
+            }
+            phase==HydraPhase.THINKING||phase==HydraPhase.PROCESSING->{
+                for(i in 0..2){
+                    val rr=r*(.8f+i*.27f);rect.set(x-rr,y-rr,x+rr,y+rr)
+                    p.strokeWidth=h*.018f;p.strokeCap=Paint.Cap.ROUND;p.color=alpha(color,110+i*48)
+                    c.drawArc(rect,t*(if(i%2==0)1.8f else -1.2f)+i*120,if(phase==HydraPhase.THINKING)95f else 145f,false,p)
+                };p.strokeCap=Paint.Cap.BUTT
+            }
+            else->{p.color=alpha(color,150);p.strokeWidth=h*.015f;c.drawCircle(x,y,r,p)}
+        }
+        p.style=Paint.Style.FILL;p.color=alpha(color,if(audio)(125+smooth*130).toInt()else 160)
+        c.drawCircle(x,y,h*.043f,p)
+        // Animate only while visible and active; 30 fps for audio, 24 for work states, idle is static.
+        if(active&&isShown&&phase!=HydraPhase.IDLE)postInvalidateDelayed(if(audio)33L else 42L)
     }
 }

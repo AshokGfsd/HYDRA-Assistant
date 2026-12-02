@@ -1,3 +1,29 @@
-# HYDRA Assistant v0.6
+# HYDRA Assistant v0.7
 
-Google-style transparent system assistant overlay with cyan edge light and bottom glass panel; no screen capture, accessibility access, or overlay permission. Android OEMs may apply their own background treatment. Select HYDRA as default assistant, open HYDRA and explicitly enable Hey Hydra, wait for MICROPHONE READY, then test from home screen. A previously opted-in service may resume when the system binds the assistant. Stop clears opt-in. Default screen-off mic suspension remains; optional screen-off listening is best effort. Offline Vosk uses one stable constrained grammar; exact partial wake may show UI but only a final recognized command can trigger device actions. Diagnostics and wake count help distinguish audio from session launch problems. Code A/B/C, local natural commands, emergency stop retained. Hotspot requires manual confirmation. No unrestricted general AI. Keep Play Protect enabled. Build and physical-device testing are separate. 
+Native Android assistant for Android 11+. No Shizuku, Developer Options, ADB, wireless debugging or root. Select HYDRA as default assistant and explicitly enable Hey Hydra. Wait for microphone ready. Android may suspend screen-off software wake listening; default pauses when display turns off. No OEM hardware wake-word enrollment or privileged network toggling is assumed.
+
+## Actions
+- Code A: screen lock after granting Device Admin (force-lock only).
+- Code B / C: open Android Internet / hotspot settings; user changes the switch. Notifications are a fallback.
+- Flashlight (camera permission), media volume, battery, time and date: local.
+- Emergency stop: stops mic, clears opt-in and dismisses assistant. Quick Settings tile remains available.
+- AI requests: schema-constrained intent suggestions are allowlisted; device actions require explicit confirmation within 30 seconds. No arbitrary shell or external tool execution.
+
+## Instabox AI
+Run on your server, not on Android:
+
+```bash
+git clone https://github.com/AshokGfsd/HYDRA-Assistant.git
+cd HYDRA-Assistant/server
+bash install.sh
+bash start.sh
+```
+
+For optional Tamil/English speech transcription use `HYDRA_ENABLE_SPEECH=1 bash install.sh` on first install. If an existing .env was preserved, set HYDRA_WHISPER=tiny manually after installing the dependency. The gateway binds only to 127.0.0.1:8765. Keep Ollama on localhost. Use an authenticated HTTPS reverse proxy or private Tailscale Serve (phone must be connected to the same tailnet): `tailscale serve --bg 8765`. Check current Serve configuration first to avoid replacing an existing service. Configure HYDRA with the resulting HTTPS URL and the token in server/.env; never commit or publicly share that token. The app stores it with Android Keystore encryption. Test connection before enabling AI. No real server deployment is performed by CI.
+
+Model: qwen3.5:2b by default, thinking disabled, 2048 context, 180 output tokens, 4 threads, JSON schema. Run `python3 benchmark.py qwen3.5:0.8b qwen3.5:2b qwen3.5:4b` after pulling candidates. Actual latency and accuracy require measurement on your hardware.
+
+Wake recognition stays on device. AI-enabled local free-form ASR is English Vosk; optional server speech sends only a bounded post-wake utterance (up to 8 seconds) to your configured gateway for multilingual faster-whisper CPU int8. Turn that option off for offline recognition. Speech model quality and code-switching accuracy vary. No microphone recordings persisted. TTS locally synthesizes a temporary WAV and deletes it after playback; local Tamil/English voices must be installed.
+
+## Build and verification
+GitHub Actions runs Kotlin unit tests and assembles a signed debug APK. Physical testing is required for wake recognition, system assistant window, audio synchronization, permissions and battery. Server integration requires an actual reachable HTTPS endpoint and token.

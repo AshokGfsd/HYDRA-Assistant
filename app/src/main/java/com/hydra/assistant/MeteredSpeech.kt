@@ -14,19 +14,20 @@ import org.vosk.Recognizer
 import org.vosk.android.RecognitionListener
 import kotlin.math.sqrt
 
-/** Owns all recognizer operations on one audio worker; no PCM is stored. */
-class MeteredSpeech(private val model: Model) {
+/** Microphone ownership remains in one foreground service. No microphone data is saved. */
+class MeteredSpeech(private val model: Model, private val freeFormEnabled: Boolean, private val onRemoteAudio: (ByteArray)->Unit) {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var running = false
     @Volatile private var paused = false
     @Volatile private var commandMode = false
+    @Volatile private var remoteMode = false
     @Volatile private var resetRequested = false
     @Volatile private var generation = 0
     private var thread: Thread? = null
     private var recorder: AudioRecord? = null
     private val rate = 16000
-    private val activeGrammar = JSONArray(CommandParser.voicePhrases()).toString()
-    fun setCommandMode(value: Boolean) { commandMode = value }
+    private val grammar = JSONArray(CommandParser.voicePhrases()).toString()
+    fun setCommandMode(value: Boolean, remote: Boolean = false) { commandMode = value; remoteMode = value && remote }
     fun reset() { resetRequested = true }
     fun setPause(value: Boolean) { paused = value; if (value) resetRequested = true }
     @SuppressLint("MissingPermission")
@@ -36,8 +37,7 @@ class MeteredSpeech(private val model: Model) {
         if (minimum <= 0) return false
         val record = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum * 2, 6400))
         if (record.state != AudioRecord.STATE_INITIALIZED) { record.release(); return false }
-        recorder = record
-        running = true; paused = false; resetRequested = false
+        recorder = record; running = true; paused = false; resetRequested = false
         val token = ++generation
         try { record.startRecording(); if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) error("Microphone did not start") }
         catch (e: Exception) { running = false; recorder = null; record.release(); throw e }
@@ -45,56 +45,71 @@ class MeteredSpeech(private val model: Model) {
             var recognizer: Recognizer? = null
             try {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-                var mode = commandMode
-                recognizer = Recognizer(model, rate.toFloat(), activeGrammar)
-                val data = ShortArray(1600)
-                var meterFrames = 0
-                var lastPartial = ""
+                var free = false
+                recognizer = Recognizer(model, rate.toFloat(), grammar)
+                val data = ShortArray(800)
+                val spectrum = AudioSpectrum()
+                val capture = ShortArray(rate * 8)
+                var used=0;var voiced=0;var silent=0;var capturing=false
+                var lastPartial=""
                 while (running && generation == token) {
                     val count = record.read(data, 0, data.size)
                     if (count <= 0) { if (running) error("Microphone read failed: $count"); break }
                     if (!running || generation != token) break
                     val state = State.flow.value
-                    if (state.overlayVisible && ++meterFrames % 2 == 0) {
-                        var squares = 0.0
-                        if (!paused) for (i in 0 until count) { val x = data[i] / 32768.0; squares += x*x }
-                        val level = (sqrt(squares / count) * 6.0).coerceIn(0.0, 1.0).toFloat()
-                        State.flow.update { if (it.overlayVisible) it.copy(micLevel = level) else it }
+                    if (!paused && state.overlayVisible && state.phase == HydraPhase.LISTENING) {
+                        val meter=spectrum.analyze(data,count,rate)
+                        State.flow.update { if (it.overlayVisible && it.phase==HydraPhase.LISTENING) it.copy(micLevel=meter.level,bands=meter.bands) else it }
                     }
-                    if (paused) continue
-                    // Do not reset on wake: the next words may already be in the audio buffer.
-                    mode = commandMode
-                    if (resetRequested) { resetRequested = false; recognizer.reset(); lastPartial = "" }
-                    if (recognizer.acceptWaveForm(data, count)) {
-                        val result = recognizer.result
-                        lastPartial = ""
-                        main.post { if (running && generation == token && !paused) listener.onResult(result) }
-                    } else {
-                        val partial = recognizer.partialResult
-                        if (partial != lastPartial) {
-                            lastPartial = partial
-                            main.post { if (running && generation == token && !paused) listener.onPartialResult(partial) }
+                    if (paused) { used=0;voiced=0;silent=0;capturing=false;continue }
+                    if (remoteMode) {
+                        if (!capturing) { used=0;voiced=0;silent=0;capturing=true;recognizer.reset();lastPartial="" }
+                        var squares=0.0
+                        for(i in 0 until count){val x=data[i]/32768.0;squares+=x*x}
+                        val speech=sqrt(squares/count) >= .012
+                        if(speech){voiced+=count;silent=0}else if(voiced>0)silent+=count
+                        val copy=minOf(count,capture.size-used)
+                        data.copyInto(capture,used,0,copy);used+=copy
+                        if((voiced>=rate/5 && silent>=rate*7/10) || used==capture.size){
+                            if(voiced>=rate/5 && remoteMode){
+                                val pcm=ByteArray(used*2)
+                                for(i in 0 until used){val x=capture[i].toInt();pcm[2*i]=x.toByte();pcm[2*i+1]=(x shr 8).toByte()}
+                                remoteMode=false;paused=true
+                                main.post { if(running&&generation==token)onRemoteAudio(pcm) }
+                            }
+                            used=0;voiced=0;silent=0;capturing=false
                         }
+                        continue
+                    }
+                    if(capturing){used=0;voiced=0;silent=0;capturing=false}
+                    val nextFree=freeFormEnabled && commandMode && State.flow.value.pendingAction.isBlank()
+                    if(nextFree!=free){
+                        recognizer.close()
+                        recognizer = if(nextFree) Recognizer(model,rate.toFloat()) else Recognizer(model,rate.toFloat(),grammar)
+                        free=nextFree;lastPartial=""
+                    }
+                    if(resetRequested){resetRequested=false;recognizer.reset();lastPartial=""}
+                    if(recognizer.acceptWaveForm(data,count)){
+                        val result=recognizer.result;lastPartial=""
+                        main.post { if(running&&generation==token&&!paused)listener.onResult(result) }
+                    }else{
+                        val partial=recognizer.partialResult
+                        if(partial!=lastPartial){lastPartial=partial;main.post{if(running&&generation==token&&!paused)listener.onPartialResult(partial)}}
                     }
                 }
-            } catch (e: Exception) {
-                main.post { if (running && generation == token) listener.onError(e) }
-            } finally { recognizer?.close() }
-        }, "HydraOfflineAudio").also { it.start() }
+            } catch(e:Exception){main.post{if(running&&generation==token)listener.onError(e)}}
+            finally{recognizer?.close()}
+        },"HydraOfflineAudio").also{it.start()}
         return true
     }
-    fun stop() {
-        running = false; generation++
-        val record = recorder
-        if (record != null) runCatching { record.stop() }
-        val worker = thread
-        if (worker != null && worker !== Thread.currentThread()) {
-            try { worker.join() } catch (e: InterruptedException) { Thread.currentThread().interrupt() }
-        }
-        thread = null; recorder = null
-        record?.release()
-        State.flow.update { it.copy(micLevel = 0f) }
+    fun stop(){
+        running=false;generation++;commandMode=false;remoteMode=false
+        val record=recorder; if(record!=null)runCatching{record.stop()}
+        val worker=thread
+        if(worker!=null&&worker!==Thread.currentThread()){try{worker.join()}catch(e:InterruptedException){Thread.currentThread().interrupt()}}
+        thread=null;recorder=null;record?.release()
+        State.flow.update{it.copy(micLevel=0f,bands=List(8){0f})}
     }
-    fun cancel() = stop()
-    fun shutdown() = stop()
+    fun cancel()=stop()
+    fun shutdown()=stop()
 }

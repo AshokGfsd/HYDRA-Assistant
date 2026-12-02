@@ -34,10 +34,10 @@ jobs:
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - name: Prepare signed debug APK
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk HYDRA-v0.6-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose HYDRA-v0.6-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk HYDRA-v0.7-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose HYDRA-v0.7-debug.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: HYDRA-APK-v0.6
-          path: HYDRA-v0.6-debug.apk
+          name: HYDRA-APK-v0.7
+          path: HYDRA-v0.7-debug.apk
           if-no-files-found: error

@@ -13,7 +13,7 @@ class CommandParserTest {
         assertTrue(phrases.contains("activate code b and code c"))
         assertTrue(phrases.contains("hey assistant deactivate code b and c"))
         for (phrase in phrases.filter { it != "[unk]" && it != "hey assistant" && it != "hey hydra" }) {
-            assertTrue(phrase, CommandParser.parse(phrase, true).let { it is Heard.Execute || it is Heard.Query || it is Heard.Stop })
+            assertTrue(phrase, CommandParser.parse(phrase, true).let { it is Heard.Execute || it is Heard.Query || it is Heard.Stop || it is Heard.Native })
         }
     }
     @Test fun newWakeAndNaturalLanguage() {

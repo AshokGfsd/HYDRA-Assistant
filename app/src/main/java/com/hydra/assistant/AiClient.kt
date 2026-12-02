@@ -1,0 +1,90 @@
+package com.hydra.assistant
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.URI
+import javax.net.ssl.HttpsURLConnection
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+data class AiConfig(val url: String, val token: String, val enabled: Boolean, val remoteSpeech: Boolean) {
+    fun valid(): Boolean = runCatching {
+        val u = URI(url)
+        u.scheme == "https" && !u.host.isNullOrBlank() && u.userInfo == null && u.query == null && u.fragment == null && token.length in 16..512 && !token.any { it.isWhitespace() }
+    }.getOrDefault(false)
+    companion object {
+        private const val ALIAS = "hydra_gateway_token"
+        private fun key(): SecretKey {
+            val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+            return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+                init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+            }.generateKey()
+        }
+        fun load(context: Context): AiConfig {
+            val p = context.getSharedPreferences("hydra_ai", Context.MODE_PRIVATE)
+            val token = runCatching {
+                val data = Base64.decode(p.getString("secret", "").orEmpty(), Base64.NO_WRAP)
+                if (data.size <= 12) "" else {
+                    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                    cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, data.copyOfRange(0,12)))
+                    String(cipher.doFinal(data.copyOfRange(12,data.size)), Charsets.UTF_8)
+                }
+            }.getOrDefault("")
+            return AiConfig(p.getString("url", "").orEmpty(), token, p.getBoolean("enabled", false), p.getBoolean("speech", false))
+        }
+        fun save(context: Context, config: AiConfig) {
+            require(!config.enabled || config.valid())
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key())
+            val secret = Base64.encodeToString(cipher.iv + cipher.doFinal(config.token.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+            check(context.getSharedPreferences("hydra_ai", Context.MODE_PRIVATE).edit()
+                .putString("url", config.url).putString("secret", secret).putBoolean("enabled", config.enabled).putBoolean("speech", config.remoteSpeech).commit())
+        }
+    }
+}
+data class AiAnswer(val reply: String, val action: String, val language: String)
+object AiClient {
+    private suspend fun request(config: AiConfig, path: String, body: ByteArray? = null, type: String = "application/json"): JSONObject = withContext(Dispatchers.IO) {
+        require(config.valid())
+        val conn = URI(config.url + path).toURL().openConnection() as HttpsURLConnection
+        try {
+            conn.instanceFollowRedirects = false; conn.connectTimeout = 4000; conn.readTimeout = 45000
+            conn.setRequestProperty("Authorization", "Bearer " + config.token)
+            conn.setRequestProperty("Accept", "application/json")
+            if (body != null) {
+                conn.requestMethod = "POST"; conn.doOutput = true; conn.setRequestProperty("Content-Type", type)
+                conn.setFixedLengthStreamingMode(body.size); conn.outputStream.use { it.write(body) }
+            }
+            if (conn.responseCode !in 200..299) error("Gateway HTTP ${conn.responseCode}")
+            val bytes = conn.inputStream.use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(4096)
+                while (true) { val n = input.read(buf); if (n < 0) break; if (output.size()+n > 65536) error("Response too large"); output.write(buf,0,n) }
+                output.toByteArray()
+            }
+            JSONObject(String(bytes, Charsets.UTF_8))
+        } finally { conn.disconnect() }
+    }
+    suspend fun health(config: AiConfig): String {
+        val res = request(config, "/v1/health")
+        return "Connected · ${res.optString("model", "model")} · multilingual speech ${if (res.optBoolean("speech")) "available" else "off"}"
+    }
+    suspend fun ask(config: AiConfig, text: String): AiAnswer {
+        val res = request(config, "/v1/intent", JSONObject().put("text", text.take(1200)).toString().toByteArray(Charsets.UTF_8))
+        return AiAnswer(res.getString("reply").take(1000), res.getString("action"), res.optString("language", "en"))
+    }
+    suspend fun transcribe(config: AiConfig, pcm: ByteArray): String {
+        require(pcm.size in 6400..256000 && pcm.size % 2 == 0)
+        return request(config, "/v1/transcribe", pcm, "application/octet-stream").getString("text").trim().take(1200)
+    }
+}
