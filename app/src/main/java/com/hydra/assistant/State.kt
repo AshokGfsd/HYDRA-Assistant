@@ -3,7 +3,7 @@ package com.hydra.assistant
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
-data class AssistantState(val listening: Boolean = false, val onDemand: Boolean = false, val suspended: Boolean = false, val ready: Boolean = false, val diagnostics: Boolean = false, val preview: String = "", val status: String = "Offline · tap Start listening", val heard: String = "", val response: String = "", val history: List<String> = emptyList())
+data class AssistantState(val listening: Boolean = false, val armed: Boolean = false, val overlayVisible: Boolean = false, val micLevel: Float = 0f, val liveText: String = "", val onDemand: Boolean = false, val suspended: Boolean = false, val ready: Boolean = false, val diagnostics: Boolean = false, val preview: String = "", val status: String = "Offline · tap Start listening", val heard: String = "", val response: String = "", val history: List<String> = emptyList())
 object State {
     val flow = MutableStateFlow(AssistantState())
     fun status(value: String) = flow.update { it.copy(status = value) }

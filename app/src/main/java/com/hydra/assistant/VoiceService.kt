@@ -16,18 +16,14 @@ import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.update
 import org.json.JSONObject
-import org.json.JSONArray
 import org.vosk.Model
-import org.vosk.Recognizer
 import org.vosk.android.RecognitionListener
-import org.vosk.android.SpeechService
 import org.vosk.android.StorageService
 import java.util.Locale
 
 class VoiceService : Service(), RecognitionListener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var speech: SpeechService? = null
-    private var recognizer: Recognizer? = null
+    private var speech: MeteredSpeech? = null
     private var model: Model? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
@@ -41,7 +37,8 @@ class VoiceService : Service(), RecognitionListener {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (dead) return
             if (intent?.action == Intent.ACTION_SCREEN_OFF && !screenOffAllowed()) {
-                wakeUntil = 0L; armPending = false
+                wakeUntil = 0L; armPending = false; idleJob?.cancel()
+                State.flow.update { it.copy(armed = false, micLevel = 0f, liveText = "") }
                 if (onDemand) { stopSelf(); return }
                 if (recording) { recording = false; speech?.stop() }
                 State.flow.update { it.copy(ready = false, suspended = true, preview = "", status = "Battery saver · screen off") }
@@ -55,7 +52,7 @@ class VoiceService : Service(), RecognitionListener {
             State.flow.update { it.copy(ready = false, suspended = true, status = "Battery saver · screen off") }; return
         }
         try {
-            speech?.reset(); speech?.setPause(false)
+            speech?.setCommandMode(armPending || onDemand); speech?.reset(); speech?.setPause(false)
             if (speech?.startListening(this) != true) error("Microphone unavailable")
             recording = true
             State.flow.update { it.copy(ready = true, suspended = false, status = "Listening · say Hey Hydra") }
@@ -66,12 +63,13 @@ class VoiceService : Service(), RecognitionListener {
     private fun arm(showOverlay: Boolean) {
         if (dead || busy) return
         if (!recording) { armPending = true; return }
-        State.flow.update { it.copy(response = "", heard = "") }
+        State.flow.update { it.copy(armed = true, liveText = "", response = "", heard = "", status = if (showOverlay) "Wake word detected · what can I do?" else "Listening · what can I do?") }
         armPending = false; wakeUntil = SystemClock.elapsedRealtime() + 15000
-        State.status("Wake word detected · what can I do?")
+        speech?.setCommandMode(true)
         if (showOverlay) HydraAssistantService.openOverlay()
         idleJob?.cancel(); idleJob = scope.launch {
             delay(15000); wakeUntil = 0L
+            State.flow.update { it.copy(armed = false, liveText = "", micLevel = 0f) }; speech?.setCommandMode(false)
             if (!busy && recording) { if (onDemand) { State.status("Voice session expired"); stopSelf() } else State.status("Listening · say Hey Hydra") }
         }
     }
@@ -83,7 +81,7 @@ class VoiceService : Service(), RecognitionListener {
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "STOP") { State.status("HYDRA stopped"); HydraSession.dismiss(); stopSelf(); return START_NOT_STICKY }
-        if (started) { if (intent?.action == "ARM") arm(false); return START_NOT_STICKY }
+        if (started) { if (intent?.action == "ARM") arm(false); if (intent?.action == "DISARM") { wakeUntil = 0L; idleJob?.cancel(); speech?.setCommandMode(false); State.flow.update { it.copy(armed = false, liveText = "", micLevel = 0f) } }; return START_NOT_STICKY }
         started = true
         onDemand = intent?.action == "ARM"
         armPending = onDemand
@@ -117,8 +115,7 @@ class VoiceService : Service(), RecognitionListener {
                 if (dead) { loaded.close() } else {
                     try {
                         model = loaded
-                        recognizer = Recognizer(loaded, 16000f, JSONArray(CommandParser.voicePhrases()).toString())
-                        speech = SpeechService(recognizer!!, 16000f)
+                        speech = MeteredSpeech(loaded)
                         startCapture()
                     } catch (e: Exception) { fail("Voice engine: ${e.message}") }
                 }
@@ -132,7 +129,7 @@ class VoiceService : Service(), RecognitionListener {
         resumeJob?.cancel(); resumeJob = null
         busy = false
         if (onDemand) { stopSelf(); return }
-        if (recording) { speech?.reset(); speech?.setPause(false) } else startCapture()
+        if (recording) { speech?.setCommandMode(false); speech?.reset(); speech?.setPause(false) } else startCapture()
         if (recording) State.status("Listening · say Hey Hydra")
     }
     private fun respond(message: String) {
@@ -150,7 +147,7 @@ class VoiceService : Service(), RecognitionListener {
         when (val heard = CommandParser.parse(text, armed)) {
             Heard.Ignore -> Unit // Never keep unrelated conversation.
             Heard.Wake -> arm(true)
-            Heard.Invalid -> { wakeUntil = 0; if (onDemand) { State.status("Command not supported"); stopSelf() } else State.status("Command not recognized · say Hey Hydra again") }
+            Heard.Invalid -> { if (armed) { State.flow.update { it.copy(liveText = "", status = "I did not understand. Try again.") }; arm(false) } else State.status("Command not recognized · say Hey Hydra again") }
             Heard.Stop -> { State.status("HYDRA stopped"); HydraSession.dismiss(); stopSelf() }
             is Heard.Query -> execute(text) { LocalRequests.answer(this@VoiceService, heard.kind) }
             is Heard.Execute -> execute(text) { Executor.run(this@VoiceService, heard.command) }
@@ -159,22 +156,22 @@ class VoiceService : Service(), RecognitionListener {
     private fun execute(text: String, action: suspend () -> String) {
         wakeUntil = 0; idleJob?.cancel(); busy = true; speech?.setPause(true)
         HydraAssistantService.openOverlay()
-        State.flow.update { it.copy(heard = text, response = "", status = "Executing command…") }
-        scope.launch { respond(action()) }
+        State.flow.update { it.copy(armed = false, micLevel = 0f, liveText = "", heard = text, response = "", status = "Executing command…") }
+        scope.launch { try { respond(action()) } catch (e: CancellationException) { throw e } catch (e: Exception) { respond("Command failed: ${e.javaClass.simpleName}") } }
     }
     override fun onPartialResult(hypothesis: String?) {
-        if (dead || busy || !recording || !State.flow.value.diagnostics) return
+        if (dead || busy || !recording || (!State.flow.value.diagnostics && !State.flow.value.armed)) return
         val partial = runCatching { JSONObject(hypothesis ?: "{}").optString("partial") }.getOrDefault("")
-        if (partial.isNotBlank()) State.flow.update { it.copy(preview = if (it.diagnostics) partial else "") }
+        if (partial.isNotBlank()) State.flow.update { it.copy(preview = if (it.diagnostics) partial else "", liveText = if (it.armed && it.overlayVisible) partial else "") }
         // Diagnostics only: partial text cannot trigger actions.
     }
     override fun onFinalResult(hypothesis: String?) { /* Don't execute after stopping. */ }
     override fun onError(exception: Exception?) { if (!dead && recording) fail("Microphone error: ${exception?.message}") }
     override fun onTimeout() { if (!dead) fail("Voice recognition stopped") }
     override fun onDestroy() {
-        dead = true; scope.cancel(); speech?.cancel(); speech?.shutdown(); recognizer?.close(); model?.close()
+        dead = true; scope.cancel(); speech?.cancel(); speech?.shutdown(); model?.close()
         tts?.stop(); tts?.shutdown(); if (registered) unregisterReceiver(screenReceiver)
-        State.flow.update { it.copy(listening = false, onDemand = false, suspended = false, ready = false, preview = "", status = if (it.status.startsWith("Listening") || it.status.startsWith("Wake")) "Stopped" else it.status) }
+        State.flow.update { it.copy(listening = false, armed = false, micLevel = 0f, liveText = "", onDemand = false, suspended = false, ready = false, preview = "", status = if (it.status.startsWith("Listening") || it.status.startsWith("Wake")) "Stopped" else it.status) }
         stopForeground(STOP_FOREGROUND_REMOVE); super.onDestroy()
     }
 }

@@ -23,6 +23,14 @@ class CommandParserTest {
         assertEquals(Heard.Query("battery level"), CommandParser.parse("Hey Hydra battery level"))
         assertEquals(Heard.Ignore, CommandParser.parse("lock my phone"))
     }
+    @Test fun idleGrammarRequiresWakePrefix() {
+        val phrases = CommandParser.wakePhrases()
+        assertTrue(phrases.contains("hey hydra"))
+        assertTrue(phrases.contains("hey hydra lock my phone"))
+        assertTrue(phrases.contains("[unk]"))
+        assertFalse(phrases.contains("lock my phone"))
+        assertFalse(phrases.contains("activate code b"))
+    }
     @Test fun wakeOnly() { assertEquals(Heard.Wake, CommandParser.parse("Hey Assistant")) }
     @Test fun lock() { assertEquals(Heard.Execute(Command(listOf(Code.A), true)), CommandParser.parse("Hey Assistant, activate Code A")) }
     @Test fun combined() { assertEquals(Heard.Execute(Command(listOf(Code.B, Code.C), true)), CommandParser.parse("Hey Assistant activate code B and code C")) }

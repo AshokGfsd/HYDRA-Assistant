@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { while (true) { shizuku = ShizukuControls.granted(); adminActive = DeviceControls.adminActive(this@MainActivity); defaultAssistant = HydraAssistantService.selected(this@MainActivity); delay(3000) } } }
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().background(Color(0xFF10131B)).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) { Image(painterResource(R.drawable.hydra_mark), contentDescription = "HYDRA logo", modifier = Modifier.size(48.dp)); Spacer(Modifier.width(8.dp)); Text("HYDRA / 04", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) }
+                Row(verticalAlignment = Alignment.CenterVertically) { Image(painterResource(R.drawable.hydra_mark), contentDescription = "HYDRA logo", modifier = Modifier.size(48.dp)); Spacer(Modifier.width(8.dp)); Text("HYDRA / 05", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) }
                 Text("Your voice.\nYour device.", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                 Text("OFFLINE PERSONAL ASSISTANT", style = MaterialTheme.typography.labelMedium)
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {

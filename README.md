@@ -1,3 +1,5 @@
-# HYDRA Assistant v0.4
+# HYDRA Assistant v0.5
 
 Select HYDRA as default assistant for native assistant UI and short voice sessions, or start continuous listening for Hey Hydra (legacy Hey Assistant supported). Supports Code A/B/C, natural device commands, time/date/battery/help and stop; not unrestricted AI or web Q&A. Default screen-off pauses mic, optional screen-off listening best effort; no permanent CPU wake lock. Quick Settings Stop HYDRA tile, notification and dashboard stop. Power + Volume Down remains Android screenshot shortcut. Device Admin lock and explicit Shizuku permission unchanged. Hotspot requires manual confirmation. No screen capture or Accessibility Service. Keep Play Protect enabled. Debug APK; physical-device and battery tests pending.
+
+Native full-screen HUD: rotating rings and procedural 3D-looking orb, actual microphone RMS waveform, wake banner, action buttons, keyboard input, settings and emergency stop. Animation only runs while the session is shown, with a 24 fps cap. Offline capture now uses 16 kHz mono VOICE_RECOGNITION and separate idle/armed grammar; no recording saved. Existing single-utterance commands remain supported. Wake accuracy, exact device UI layout and battery impact require physical testing. No unrestricted AI or OS screenshot-chord interception.

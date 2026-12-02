@@ -22,6 +22,7 @@ import android.widget.*
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.update
 
 class HydraAssistantService : VoiceInteractionService() {
     companion object {
@@ -30,6 +31,7 @@ class HydraAssistantService : VoiceInteractionService() {
             VoiceInteractionService.isActiveService(context, ComponentName(context, HydraAssistantService::class.java))
         }.getOrDefault(false)
         fun openOverlay() {
+            if (HydraSession.visible()) return
             val service = active ?: return
             if (!selected(service)) return
             runCatching { service.showSession(Bundle().apply { putBoolean("fromWake", true) }, 0) }
@@ -48,62 +50,80 @@ class HydraSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
     companion object {
         private var current: HydraSession? = null
         fun dismiss() { current?.hide() }
+        fun visible() = current != null
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var watcher: Job? = null
-    private var status: TextView? = null
-    private var last: TextView? = null
-    private fun dp(n: Int) = (n * ctx.resources.displayMetrics.density).toInt()
+    private var hud: HydraHud? = null
+    private var actionJob: Job? = null
     private fun startMic() {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             State.status("Open HYDRA and grant microphone permission first"); return
         }
+        if (actionJob?.isActive == true) return
         runCatching { ContextCompat.startForegroundService(ctx, Intent(ctx, VoiceService::class.java).setAction("ARM")) }
             .onFailure { State.status("Open HYDRA to start microphone: ${it.javaClass.simpleName}") }
+    }
+    private fun manual(text: String) {
+        if (actionJob?.isActive == true) return
+        val request = CommandParser.parse(text, true)
+        if (request !is Heard.Execute && request !is Heard.Query && request != Heard.Stop) {
+            State.status("Unsupported command. Try lock my phone or battery level."); return
+        }
+        ctx.stopService(Intent(ctx, VoiceService::class.java))
+        if (request == Heard.Stop) { State.status("HYDRA stopped"); hide(); return }
+        State.flow.update { it.copy(armed = false, liveText = "", response = "", heard = text, status = "Executing command…") }
+        actionJob = scope.launch {
+            val answer = try {
+                when (request) {
+                    is Heard.Execute -> Executor.run(ctx, request.command)
+                    is Heard.Query -> LocalRequests.answer(ctx, request.kind)
+                    else -> "Unsupported command"
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { "Command failed: ${e.javaClass.simpleName}" }
+            State.flow.update { it.copy(response = answer, status = answer) }
+        }
     }
     override fun onCreate() {
         super.onCreate()
         setDisabledShowContext(SHOW_WITH_ASSIST or SHOW_WITH_SCREENSHOT)
     }
     override fun onCreateContentView(): View {
-        val root = FrameLayout(ctx)
-        val panel = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(18), dp(22), dp(24))
-            background = GradientDrawable().apply { setColor(Color.rgb(16, 25, 39)); cornerRadius = dp(28).toFloat(); setStroke(dp(1), Color.rgb(48, 91, 105)) }
-        }
-        root.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(20)) })
-        val icon = ImageView(ctx).apply { setImageResource(R.drawable.hydra_mark); contentDescription = "HYDRA"; scaleType = ImageView.ScaleType.FIT_CENTER }
-        panel.addView(icon, LinearLayout.LayoutParams(dp(58), dp(58)).apply { gravity = Gravity.CENTER_HORIZONTAL })
-        val heading = TextView(ctx).apply { text = "HYDRA"; textSize = 24f; gravity = Gravity.CENTER; setTextColor(Color.rgb(223, 255, 249)); typeface = Typeface.DEFAULT_BOLD }
-        panel.addView(heading)
-        status = TextView(ctx).apply { textSize = 16f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); setPadding(0, dp(12), 0, dp(8)) }
-        panel.addView(status)
-        last = TextView(ctx).apply { textSize = 13f; gravity = Gravity.CENTER; setTextColor(Color.rgb(154, 191, 201)) }
-        panel.addView(last)
-        panel.addView(Button(ctx).apply { text = "Speak"; setOnClickListener { startMic() } })
-        panel.addView(Button(ctx).apply { text = "Open HYDRA settings"; setOnClickListener { runCatching { startAssistantActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; hide() } })
-        panel.addView(Button(ctx).apply { text = "Emergency stop"; setOnClickListener { ctx.stopService(Intent(ctx, VoiceService::class.java)); State.status("HYDRA stopped"); hide() } })
-        panel.addView(Button(ctx).apply { text = "Close"; setOnClickListener { hide() } })
-        return root
+        val view = HydraHud(ctx, onSpeak = { startMic() }, onCommand = { manual(it) }, onSettings = {
+            runCatching { startAssistantActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            hide()
+        }, onClose = { hide() }, onStop = {
+            actionJob?.cancel(); ctx.stopService(Intent(ctx, VoiceService::class.java)); State.status("HYDRA stopped"); hide()
+        })
+        hud = view
+        return view
     }
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
         current = this
+        window?.window?.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+        State.flow.update { it.copy(overlayVisible = true) }
         watcher?.cancel()
-        watcher = scope.launch { State.flow.collect { state ->
-            status?.text = state.status
-            last?.text = state.response.ifBlank { if (state.heard.isBlank()) "What can I do for you?" else state.heard }
-        } }
+        watcher = scope.launch { State.flow.collect { state -> hud?.render(state) } }
+        hud?.active(true)
         if (args?.getBoolean("fromWake") != true) startMic()
     }
     override fun onHide() {
-        watcher?.cancel()
+        watcher?.cancel(); hud?.active(false)
+        actionJob?.cancel()
         if (current === this) current = null
-        if (State.flow.value.onDemand) ctx.stopService(Intent(ctx, VoiceService::class.java))
+        val state = State.flow.value
+        State.flow.update { it.copy(overlayVisible = false, liveText = "", micLevel = 0f) }
+        if (state.onDemand) ctx.stopService(Intent(ctx, VoiceService::class.java))
+        else if (state.listening) runCatching { ctx.startService(Intent(ctx, VoiceService::class.java).setAction("DISARM")) }
         super.onHide()
     }
-    override fun onDestroy() { watcher?.cancel(); scope.cancel(); if (current === this) current = null; super.onDestroy() }
+    override fun onDestroy() {
+        watcher?.cancel(); scope.cancel(); hud?.active(false); hud = null
+        if (current === this) { current = null; State.flow.update { it.copy(overlayVisible = false, liveText = "", micLevel = 0f) } }
+        super.onDestroy()
+    }
 }
 
 // Legacy Android 11 role compatibility; external dictation is deliberately unsupported.
