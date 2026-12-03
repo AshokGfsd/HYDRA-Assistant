@@ -164,7 +164,14 @@ def ollama(text, model=MODEL):
     result["reply"]=result["reply"][:1000]
     return result, data
 
-def transcribe(raw):
+def speech_bias(header):
+    if not header:return []
+    if len(header)>4096:raise ValueError("bias too large")
+    values=json.loads(base64.b64decode(header,validate=True).decode("utf-8"))
+    if not isinstance(values,list) or len(values)>16 or any(not isinstance(v,str) or not 1<=len(v.strip())<=60 or any(ord(c)<32 for c in v) for v in values):raise ValueError("invalid bias")
+    return values
+
+def transcribe(raw,bias=None,language=None):
     global WHISPER
     if not SPEECH:
         raise ValueError("Speech disabled")
@@ -173,7 +180,7 @@ def transcribe(raw):
     if WHISPER is None:
         WHISPER = WhisperModel(SPEECH, device="cpu",compute_type="int8",cpu_threads=4,num_workers=1)
     samples=np.frombuffer(raw,dtype="<i2").astype(np.float32)/32768
-    segments,info=WHISPER.transcribe(samples,beam_size=3,temperature=0,condition_on_previous_text=False,hotwords="HYDRA, YouTube, YouTube Studio, WhatsApp, Instagram, Telegram, calculator, settings, flashlight, mobile data, hotspot",vad_filter=True,vad_parameters={"min_silence_duration_ms":350},no_speech_threshold=0.6)
+    segments,info=WHISPER.transcribe(samples,beam_size=3,temperature=0,condition_on_previous_text=False,hotwords=", ".join(["HYDRA","YouTube","YouTube Studio","WhatsApp","Instagram","Telegram","calculator","settings","flashlight","mobile data","hotspot"]+(bias or [])),language=language,vad_filter=True,vad_parameters={"min_silence_duration_ms":350},no_speech_threshold=0.6)
     return {"text":" ".join(s.text.strip() for s in segments if s.avg_logprob >= -1.2 and (s.no_speech_prob < 0.85 or s.avg_logprob > -0.5)).strip()[:1200],"language":info.language}
 
 class Handler(BaseHTTPRequestHandler):
@@ -200,10 +207,10 @@ class Handler(BaseHTTPRequestHandler):
         except Exception: return self.send_json(503,{"error":"ollama unavailable"})
     def do_POST(self):
         if not self.auth(): return self.send_json(401,{"error":"unauthorized"})
-        if self.path not in ("/v1/intent","/v1/transcribe","/v1/plan","/v1/vision","/v1/chess"): return self.send_json(404,{"error":"not found"})
+        if self.path not in ("/v1/intent","/v1/transcribe","/v1/plan","/v1/vision","/v1/chess","/v1/route"): return self.send_json(404,{"error":"not found"})
         try: size=int(self.headers.get("Content-Length","0"))
         except ValueError: return self.send_json(400,{"error":"invalid length"})
-        max_size=1400000 if self.path=="/v1/vision" else (8192 if self.path in ("/v1/intent","/v1/plan","/v1/chess") else 256000)
+        max_size=1400000 if self.path=="/v1/vision" else (8192 if self.path in ("/v1/intent","/v1/plan","/v1/chess","/v1/route") else 256000)
         if self.path=="/v1/chess" and not CHESS_ENABLED:return self.send_json(503,{"error":"chess disabled"})
         if self.path=="/v1/vision" and not VISION_ENABLED:return self.send_json(503,{"error":"vision disabled"})
         if not 0<size<=max_size: return self.send_json(413,{"error":"invalid size"})
@@ -217,6 +224,12 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path=="/v1/vision":
                 image,question=validate_vision(json.loads(raw))
                 result=vision_request(image,question)
+            elif self.path=="/v1/route":
+                from conversation import route
+                obj=json.loads(raw)
+                text,context=obj["text"],obj.get("context","")
+                if not isinstance(text,str) or not 0<len(text.strip())<=1200 or not isinstance(context,str) or len(context)>500:return self.send_json(400,{"error":"invalid conversation request"})
+                result=route(text,context,MODEL)
             elif self.path=="/v1/plan":
                 obj=json.loads(raw)
                 text,context=obj["text"],obj.get("context","")
@@ -229,7 +242,10 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 if not SPEECH: return self.send_json(503,{"error":"speech disabled"})
                 if size<6400 or size%2: return self.send_json(400,{"error":"invalid PCM"})
-                result=transcribe(raw)
+                bias=speech_bias(self.headers.get("X-Hydra-Bias",""))
+                language=self.headers.get("X-Hydra-Language","auto")
+                if language not in ("auto","ta","en"):return self.send_json(400,{"error":"invalid speech language"})
+                result=transcribe(raw,bias,None if language=="auto" else language)
             self.send_json(200,result)
         except (ValueError,KeyError,TypeError): self.send_json(422,{"error":"invalid request or model output"})
         except Exception: self.send_json(503,{"error":"inference unavailable"})

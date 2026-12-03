@@ -145,7 +145,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                if(engine==SpeechEngine.SYSTEM||engine==SpeechEngine.ON_DEVICE){
+                if(engine!=SpeechEngine.VOSK){
                     Text("Recognition language")
                     SpeechLanguage.entries.forEach{item->
                         Row(verticalAlignment=Alignment.CenterVertically){
@@ -153,7 +153,7 @@ class MainActivity : ComponentActivity() {
                             Text(item.title)
                         }
                     }
-                    if(language==SpeechLanguage.AUTO)Text("Automatic switching requires Android 14+ and provider support; otherwise English (India) is requested.",style=MaterialTheme.typography.bodySmall)
+                    if(language==SpeechLanguage.AUTO)Text(if(engine==SpeechEngine.SERVER)"Whisper detects the utterance language automatically. Mixed-language accuracy varies." else "Automatic switching requires Android 14+ and provider support; otherwise English (India) is requested.",style=MaterialTheme.typography.bodySmall)
                 }
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Text("Speech test only (no command execution)",modifier=Modifier.weight(1f))
@@ -176,6 +176,24 @@ class MainActivity : ComponentActivity() {
                 if(state.speechResult.isNotBlank())Text("Last transcript: ${state.speechResult}")
                 if(state.speechConfidence>=0f)Text("Provider confidence: ${(state.speechConfidence*100).toInt()}% (estimate)",style=MaterialTheme.typography.bodySmall)
                 if(state.speechError.isNotBlank())Text(state.speechError,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+    @Composable private fun SpeechProfileCard(){
+        val state by State.flow.collectAsState()
+        var phrases by remember{mutableStateOf(SpeechProfile.load(this))}
+        var entry by remember{mutableStateOf("")}
+        Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),shape=RoundedCornerShape(18.dp)){
+            Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                Text("Personal voice calibration",style=MaterialTheme.typography.titleLarge)
+                Text("Use Speech test only, speak a phrase, then compare the recognized text. Add the correct spelling of frequently missed names or words.",style=MaterialTheme.typography.bodyMedium)
+                Text("Last heard: "+state.speechResult.ifBlank{"No speech sample yet."},style=MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(value=entry,onValueChange={entry=it.take(60)},label={Text("Correct word or phrase")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                Button(enabled=entry.isNotBlank()&&phrases.size<16,onClick={phrases=SpeechProfile.clean(phrases+entry);SpeechProfile.save(this@MainActivity,phrases);entry=""},modifier=Modifier.fillMaxWidth()){Text("Add vocabulary")}
+                Text("${phrases.size}/16 saved phrases",style=MaterialTheme.typography.bodySmall)
+                phrases.forEach{word->Row(verticalAlignment=Alignment.CenterVertically){Text(word,modifier=Modifier.weight(1f));TextButton(onClick={phrases=phrases-word;SpeechProfile.save(this@MainActivity,phrases)}){Text("Remove")}}}
+                OutlinedButton(enabled=phrases.isNotEmpty(),onClick={phrases=emptyList();SpeechProfile.save(this@MainActivity,phrases)},modifier=Modifier.fillMaxWidth()){Text("Clear profile")}
+                Text("Whisper sends this vocabulary with post-wake speech to your configured gateway. Android 13+ may pass it to the selected speech provider; support varies. Vosk does not use it. No audio recordings or model weights are saved. This is vocabulary adaptation, not voice-model training. Avoid passwords or private data.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -430,6 +448,7 @@ class MainActivity : ComponentActivity() {
                                 }}
                                 VoiceOutputCard(appearance)
                                 SpeechSettingsCard()
+                                SpeechProfileCard()
                             }
                             2->{
                                 Text("Agent workspace",style=MaterialTheme.typography.headlineLarge)

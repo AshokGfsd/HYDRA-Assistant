@@ -318,7 +318,7 @@ class VoiceService : Service(), RecognitionListener {
         }
         execute("Voice request") {
             State.flow.update { it.copy(phase = HydraPhase.THINKING, status = "Understanding your speech…") }
-            val text = try { AiClient.transcribe(ai, pcm) } catch(e: CancellationException){throw e} catch(_:Exception){endWindow();return@execute "Speech server unavailable. Select another speech engine in settings."} finally { pcm.fill(0) }
+            val text = try { AiClient.transcribe(ai, pcm,SpeechProfile.load(this),options.language) } catch(e: CancellationException){throw e} catch(_:Exception){endWindow();return@execute "Speech server unavailable. Select another speech engine in settings."} finally { pcm.fill(0) }
             if(text.isBlank()){endWindow();return@execute "I did not catch that."}
             rememberTranscript(text)
             State.flow.update { it.copy(heard = text) }

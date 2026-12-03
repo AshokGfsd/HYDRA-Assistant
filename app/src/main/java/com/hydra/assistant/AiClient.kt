@@ -54,13 +54,14 @@ data class AiConfig(val url: String, val token: String, val enabled: Boolean, va
 }
 data class AiAnswer(val reply: String, val action: String, val language: String)
 object AiClient {
-    private suspend fun request(config: AiConfig, path: String, body: ByteArray? = null, type: String = "application/json"): JSONObject = withContext(Dispatchers.IO) {
+    private suspend fun request(config: AiConfig, path: String, body: ByteArray? = null, type: String = "application/json", headers:Map<String,String> = emptyMap()): JSONObject = withContext(Dispatchers.IO) {
         require(config.valid())
         val conn = URI(config.url + path).toURL().openConnection() as HttpsURLConnection
         try {
             conn.instanceFollowRedirects = false; conn.connectTimeout = 4000; conn.readTimeout = if(path=="/v1/vision")100000 else 45000
             conn.setRequestProperty("Authorization", "Bearer " + config.token)
             conn.setRequestProperty("Accept", "application/json")
+            headers.forEach{(name,value)->conn.setRequestProperty(name,value)}
             if (body != null) {
                 conn.requestMethod = "POST"; conn.doOutput = true; conn.setRequestProperty("Content-Type", type)
                 conn.setFixedLengthStreamingMode(body.size); conn.outputStream.use { it.write(body) }
@@ -99,6 +100,13 @@ object AiClient {
         ChessBoard.validate(p,if(op=="move")moves+move else moves)
         return p
     }
+    data class Route(val mode:String,val reply:String)
+    suspend fun route(config:AiConfig,text:String,context:String):Route{
+        val body=JSONObject().put("text",text.take(1200)).put("context",context.take(500))
+        val res=request(config,"/v1/route",body.toString().toByteArray(Charsets.UTF_8))
+        val mode=res.getString("mode");require(mode in setOf("chat","action","clarify"))
+        return Route(mode,res.getString("reply").take(1000))
+    }
     suspend fun plan(config: AiConfig, text: String, context: String): AgentPlan {
         val body=JSONObject().put("text",text.take(1200)).put("context",context.take(500))
         val res=request(config,"/v1/plan",body.toString().toByteArray(Charsets.UTF_8))
@@ -116,8 +124,10 @@ object AiClient {
         val res = request(config, "/v1/intent", JSONObject().put("text", text.take(1200)).toString().toByteArray(Charsets.UTF_8))
         return AiAnswer(res.getString("reply").take(1000), res.getString("action"), res.optString("language", "en"))
     }
-    suspend fun transcribe(config: AiConfig, pcm: ByteArray): String {
+    suspend fun transcribe(config: AiConfig, pcm: ByteArray, phrases:List<String> = emptyList(), language:SpeechLanguage=SpeechLanguage.AUTO): String {
         require(pcm.size in 6400..256000 && pcm.size % 2 == 0)
-        return request(config, "/v1/transcribe", pcm, "application/octet-stream").getString("text").trim().take(1200)
+        val bias=Base64.encodeToString(org.json.JSONArray(phrases.take(16)).toString().toByteArray(Charsets.UTF_8),Base64.NO_WRAP)
+        val lang=when(language){SpeechLanguage.ENGLISH->"en";SpeechLanguage.TAMIL->"ta";SpeechLanguage.AUTO->"auto"}
+        return request(config, "/v1/transcribe", pcm, "application/octet-stream",mapOf("X-Hydra-Bias" to bias,"X-Hydra-Language" to lang)).getString("text").trim().take(1200)
     }
 }

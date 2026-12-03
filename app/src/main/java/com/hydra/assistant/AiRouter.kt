@@ -70,6 +70,10 @@ object AiRouter {
         State.flow.update{it.copy(phase=HydraPhase.THINKING)}
         return try{
             val contextHint=recentContext.takeIf{SystemClock.elapsedRealtime()-contextTime<300000}.orEmpty()
+            State.status("Understanding your request…")
+            val route=AiClient.route(config,text,contextHint)
+            if(route.mode!="action")return route.reply.ifBlank{"Could you say that another way?"}
+            State.status("Preparing device action plan…")
             val plan=AiClient.plan(config,text,contextHint)
             AgentPolicy.validate(plan.steps)?.let{return it}
             if(plan.steps.isEmpty())plan.reply.ifBlank{"Please clarify your request."}
@@ -80,7 +84,7 @@ object AiRouter {
                 "Please review the ${labels.size} planned action(s). Tap Confirm or say confirm action."
             }
         }catch(e:CancellationException){throw e}catch(e:Exception){
-            "Agent planning unavailable or the proposed plan was invalid. Update the Instabox gateway and try again."
+            "HYDRA could not process that request. Check the Instabox connection and update the gateway. No new action was taken."
         }
     }
 }

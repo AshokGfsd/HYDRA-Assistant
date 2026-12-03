@@ -29,7 +29,7 @@ jobs:
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"
           test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
       - name: Test server plan validation
-        run: cd server && python3 -m unittest -v test_agent_policy.py test_vision_policy.py test_media_communication.py test_interaction_policy.py
+        run: cd server && python3 -m unittest -v test_agent_policy.py test_vision_policy.py test_media_communication.py test_interaction_policy.py test_conversation.py
       - name: Install chess test dependencies
         run: |
           sudo apt-get update -qq
@@ -83,28 +83,28 @@ jobs:
           printf '%s' "$KEYSTORE" | base64 --decode > "$ks"
           gradle --no-daemon :app:assembleRelease
           sdk="$ANDROID_HOME/build-tools/35.0.0"
-          "$sdk/apksigner" sign --ks "$ks" --ks-key-alias hydra --ks-pass env:PASSWORD --key-pass env:PASSWORD --out HYDRA-v0.24.apk app/build/outputs/apk/release/app-release-unsigned.apk
-          "$sdk/apksigner" verify --verbose --print-certs HYDRA-v0.24.apk > "$RUNNER_TEMP/hydra-certs.txt"
+          "$sdk/apksigner" sign --ks "$ks" --ks-key-alias hydra --ks-pass env:PASSWORD --key-pass env:PASSWORD --out HYDRA-v0.25.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          "$sdk/apksigner" verify --verbose --print-certs HYDRA-v0.25.apk > "$RUNNER_TEMP/hydra-certs.txt"
           actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/hydra-certs.txt")
           expected=$(printf '%s' "$FINGERPRINT" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
           test -n "$actual" && test "$actual" = "$expected"
-          "$sdk/aapt" dump xmltree HYDRA-v0.24.apk AndroidManifest.xml > "$RUNNER_TEMP/hydra-release-manifest.txt"
+          "$sdk/aapt" dump xmltree HYDRA-v0.25.apk AndroidManifest.xml > "$RUNNER_TEMP/hydra-release-manifest.txt"
           if grep -E "BIND_NOTIFICATION_LISTENER_SERVICE|NotificationListenerService|HydraNotificationAccess" "$RUNNER_TEMP/hydra-release-manifest.txt"; then exit 1; fi
           echo "Stable signing certificate verified."
       - uses: actions/upload-artifact@v4
         if: steps.signing.outputs.ready == 'true'
         with:
-          name: HYDRA-APK-v0.24
-          path: HYDRA-v0.24.apk
+          name: HYDRA-APK-v0.25
+          path: HYDRA-v0.25.apk
           if-no-files-found: error
       - name: Prepare temporary debug test APK
         if: steps.signing.outputs.ready == 'false'
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk HYDRA-v0.24-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose HYDRA-v0.24-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk HYDRA-v0.25-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose HYDRA-v0.25-debug.apk
       - uses: actions/upload-artifact@v4
         if: steps.signing.outputs.ready == 'false'
         with:
-          name: HYDRA-TEST-ONLY-v0.24-debug
-          path: HYDRA-v0.24-debug.apk
+          name: HYDRA-TEST-ONLY-v0.25-debug
+          path: HYDRA-v0.25-debug.apk
           if-no-files-found: error

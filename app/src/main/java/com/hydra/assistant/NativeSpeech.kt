@@ -45,6 +45,7 @@ object NativeSpeech {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE,options.language.tag)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,3)
+                if(Build.VERSION.SDK_INT>=33){val phrases=SpeechProfile.load(ctx);if(phrases.isNotEmpty())putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS,ArrayList(phrases))}
                 if(options.engine==SpeechEngine.ON_DEVICE)putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true)
                 if(Build.VERSION.SDK_INT>=34 && options.language==SpeechLanguage.AUTO){
                     putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION,true)
