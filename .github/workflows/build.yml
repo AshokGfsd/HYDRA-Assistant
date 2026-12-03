@@ -51,12 +51,58 @@ jobs:
           if grep -E "BIND_NOTIFICATION_LISTENER_SERVICE|NotificationListenerService|HydraNotificationAccess" /tmp/hydra-manifest.txt; then
             echo "Unexpected notification listener declaration"; exit 1
           fi
-      - name: Prepare signed debug APK
+      - name: Check signing configuration
+        id: signing
+        env:
+          KEYSTORE: ${{ secrets.HYDRA_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.HYDRA_KEYSTORE_PASSWORD }}
+          FINGERPRINT: ${{ secrets.HYDRA_CERT_SHA256 }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk HYDRA-v0.23-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose HYDRA-v0.23-debug.apk
+          if [ -n "$KEYSTORE" ] && [ -n "$PASSWORD" ] && [ -n "$FINGERPRINT" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          elif [ -n "$KEYSTORE$PASSWORD$FINGERPRINT" ]; then
+            echo "::error::Incomplete persistent signing configuration"
+            exit 1
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Persistent signing not configured. Only a temporary debug test APK will be produced."
+          fi
+      - name: Build and sign upgrade-compatible release
+        if: steps.signing.outputs.ready == 'true'
+        env:
+          KEYSTORE: ${{ secrets.HYDRA_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.HYDRA_KEYSTORE_PASSWORD }}
+          FINGERPRINT: ${{ secrets.HYDRA_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ks="$RUNNER_TEMP/hydra-signing.p12"
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$KEYSTORE" | base64 --decode > "$ks"
+          gradle --no-daemon :app:assembleRelease
+          sdk="$ANDROID_HOME/build-tools/35.0.0"
+          "$sdk/apksigner" sign --ks "$ks" --ks-key-alias hydra --ks-pass env:PASSWORD --key-pass env:PASSWORD --out HYDRA-v0.24.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          "$sdk/apksigner" verify --verbose --print-certs HYDRA-v0.24.apk > "$RUNNER_TEMP/hydra-certs.txt"
+          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/hydra-certs.txt")
+          expected=$(printf '%s' "$FINGERPRINT" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
+          test -n "$actual" && test "$actual" = "$expected"
+          "$sdk/aapt" dump xmltree HYDRA-v0.24.apk AndroidManifest.xml > "$RUNNER_TEMP/hydra-release-manifest.txt"
+          if grep -E "BIND_NOTIFICATION_LISTENER_SERVICE|NotificationListenerService|HydraNotificationAccess" "$RUNNER_TEMP/hydra-release-manifest.txt"; then exit 1; fi
+          echo "Stable signing certificate verified."
       - uses: actions/upload-artifact@v4
+        if: steps.signing.outputs.ready == 'true'
         with:
-          name: HYDRA-APK-v0.23
-          path: HYDRA-v0.23-debug.apk
+          name: HYDRA-APK-v0.24
+          path: HYDRA-v0.24.apk
+          if-no-files-found: error
+      - name: Prepare temporary debug test APK
+        if: steps.signing.outputs.ready == 'false'
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk HYDRA-v0.24-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose HYDRA-v0.24-debug.apk
+      - uses: actions/upload-artifact@v4
+        if: steps.signing.outputs.ready == 'false'
+        with:
+          name: HYDRA-TEST-ONLY-v0.24-debug
+          path: HYDRA-v0.24-debug.apk
           if-no-files-found: error

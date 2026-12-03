@@ -31,14 +31,22 @@ class StudioCoreView(ctx:Context):View(ctx){
     private var lastY=0f
     private var dragging=false
     private var moved=false
-    private var pulseStarted=0L
-    private var colorNow=CorePalette.TEAL.argb
-    private var colorFrom=colorNow
     private var colorChanged=0L
+    private var colorFrom=CorePalette.TEAL.argb
+    private var touchOrigin:Pair<Float,Float>?=null
+    private var waveX=0f
+    private var waveY=0f
+    private val wavePath=Path()
     init{contentDescription="HYDRA core. Tap to change color, drag to rotate."}
     fun active(value:Boolean){if(enabled!=value){enabled=value;invalidate()}}
     fun update(prefs:StudioPreferences,state:AssistantState){
-        if(pref.coreColor!=prefs.coreColor){colorFrom=colorNow;colorChanged=SystemClock.uptimeMillis();pulseStarted=colorChanged}
+        if(pref.coreColor!=prefs.coreColor){
+            val origin=touchOrigin
+            touchOrigin=null
+            colorFrom=pref.coreColor.argb
+            colorChanged=if(origin!=null&&!prefs.reduceMotion)SystemClock.uptimeMillis() else 0L
+            if(origin!=null){waveX=origin.first;waveY=origin.second}
+        }
         pref=prefs;phase=state.phase
         val audio=phase==HydraPhase.LISTENING||phase==HydraPhase.SPEAKING
         level=if(audio)state.micLevel.coerceIn(0f,1f) else 0f
@@ -52,49 +60,58 @@ class StudioCoreView(ctx:Context):View(ctx){
             MotionEvent.ACTION_MOVE->{if(hypot((e.x-downX).toDouble(),(e.y-downY).toDouble())>android.view.ViewConfiguration.get(context).scaledTouchSlop)moved=true
                 if(!pref.reduceMotion){angleY+=(e.x-lastX)*.009f;angleX=(angleX+(e.y-lastY)*.009f).coerceIn(-1.3f,1.3f);invalidate()}
                 lastX=e.x;lastY=e.y;return true}
-            MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{dragging=false;parent?.requestDisallowInterceptTouchEvent(false);if(e.actionMasked==MotionEvent.ACTION_UP&&!moved)performClick();return true}
+            MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{dragging=false;parent?.requestDisallowInterceptTouchEvent(false);if(e.actionMasked==MotionEvent.ACTION_UP&&!moved){val r=min(width*.27f,height*.31f);if(hypot(downX-width*.5f,downY-height*.46f)<=r*1.4f){touchOrigin=downX to downY;performClick()}};return true}
         }
         return true
     }
-    override fun performClick():Boolean{super.performClick();return true}
+    override fun performClick():Boolean{
+        if(colorChanged!=0L&&SystemClock.uptimeMillis()-colorChanged<ColorWave.DURATION_MS){touchOrigin=null;return true}
+        if(touchOrigin==null)touchOrigin=width*.5f to height*.46f
+        super.performClick()
+        return true
+    }
     override fun onDraw(c:Canvas){
         if(!enabled||width<=0||height<=0)return
-        val theme=pref.theme
         val now=SystemClock.uptimeMillis()
-        val transition=if(pref.reduceMotion||colorChanged==0L)1f else ((now-colorChanged)/240f).coerceIn(0f,1f)
-        colorNow=mixColor(colorFrom,pref.coreColor.argb,transition)
-        val accent=colorNow
-        val ripple=if(pulseStarted==0L||pref.reduceMotion)1f else ((now-pulseStarted)/620f).coerceIn(0f,1f)
+        val progress=if(pref.reduceMotion||colorChanged==0L)1f else ((now-colorChanged).toFloat()/ColorWave.DURATION_MS).coerceIn(0f,1f)
         val x=width*.5f;val y=height*.46f;val r=min(width*.27f,height*.31f)
         val audio=phase==HydraPhase.LISTENING||phase==HydraPhase.SPEAKING
         smooth+=(level-smooth)*.28f
         for(i in bands.indices)current[i]+=(bands[i]-current[i])*.28f
-        val time=if(pref.reduceMotion||phase==HydraPhase.IDLE)0f else (SystemClock.uptimeMillis()%24000L)/1000f
-        paint.style=Paint.Style.FILL
-        paint.shader=RadialGradient(x,y,r*1.9f,intArrayOf(studioAlpha(accent,(52+smooth*45).toInt()),studioAlpha(mixColor(accent,Color.BLACK,.6f),24),Color.TRANSPARENT),floatArrayOf(0f,.55f,1f),Shader.TileMode.CLAMP)
-        c.drawCircle(x,y,r*1.9f,paint);paint.shader=null
-        if(theme==StudioTheme.NEURAL)neural(c,x,y,r,accent,time,audio) else metal(c,x,y,r,accent,time,audio)
-        if(ripple<1f){
-            paint.style=Paint.Style.STROKE;paint.strokeWidth=max(1f,r*.018f)
-            for(i in 0..1){
-                val p=(ripple-i*.16f).coerceIn(0f,1f)
-                if(p>0f&&p<1f){paint.color=studioAlpha(accent,((1-p)*150).toInt());c.drawCircle(x,y,r*(1f+p*.8f),paint)}
-            }
-            paint.style=Paint.Style.FILL
+        val time=if(pref.reduceMotion||phase==HydraPhase.IDLE)0f else (now%24000L)/1000f
+        val accent=pref.coreColor.argb
+        if(progress<1f){
+            val radius=ColorWave.radius(progress,waveX,waveY,width.toFloat(),height.toFloat())
+            wavePath.reset();wavePath.addCircle(waveX,waveY,radius,Path.Direction.CW)
+            c.save();c.clipOutPath(wavePath);drawCore(c,x,y,r,colorFrom,time,audio);c.restore()
+            c.save();c.clipPath(wavePath);drawCore(c,x,y,r,accent,time,audio);c.restore()
+            // Bright front confined to the orb, so no rectangular or whole-panel flash.
+            c.save();val sphere=Path();sphere.addCircle(x,y,r*1.45f,Path.Direction.CW);c.clipPath(sphere)
+            paint.style=Paint.Style.STROKE;paint.strokeWidth=max(1f,r*.025f)
+            paint.color=studioAlpha(mixColor(accent,Color.WHITE,.25f),((1-progress)*140).toInt())
+            c.drawCircle(waveX,waveY,radius,paint);paint.style=Paint.Style.FILL;c.restore()
+        }else{
+            colorChanged=0L;drawCore(c,x,y,r,accent,time,audio)
         }
-        // A compact honest spectrum: real FFT bands, or RMS-only when the platform supplies no PCM.
         val available=current.any{it>.002f}
         paint.strokeCap=Paint.Cap.ROUND;paint.strokeWidth=max(1.5f,width*.0035f)
         val spacing=min(width*.025f,9f*resources.displayMetrics.density)
+        val radius=ColorWave.radius(progress,waveX,waveY,width.toFloat(),height.toFloat())
         for(i in 0..24){
-            val b=i*7f/24;val k=b.toInt().coerceAtMost(7)
+            val k=(i*7f/24).toInt().coerceAtMost(7)
             val value=if(audio){if(available)current[k] else smooth}else 0f
-            val h=height*(.008f+.055f*value)
-            paint.color=studioAlpha(accent,if(audio)(90+value*155).toInt()else 75)
-            val px=x+(i-12)*spacing
+            val h=height*(.008f+.055f*value);val px=x+(i-12)*spacing
+            val barColor=if(progress>=1f||hypot(px-waveX,height*.94f-waveY)<=radius)accent else colorFrom
+            paint.color=studioAlpha(barColor,if(audio)(90+value*155).toInt()else 75)
             c.drawLine(px,height*.94f-h,px,height*.94f+h,paint)
         }
-        if(enabled&&isShown&&!pref.reduceMotion&&(phase!=HydraPhase.IDLE||transition<1f||ripple<1f))postInvalidateDelayed(32)
+        if(enabled&&isShown&&!pref.reduceMotion&&(phase!=HydraPhase.IDLE||progress<1f))postInvalidateDelayed(32)
+    }
+    private fun drawCore(c:Canvas,x:Float,y:Float,r:Float,accent:Int,time:Float,audio:Boolean){
+        paint.style=Paint.Style.FILL
+        paint.shader=RadialGradient(x,y,r*1.9f,intArrayOf(studioAlpha(accent,(52+smooth*45).toInt()),studioAlpha(mixColor(accent,Color.BLACK,.6f),24),Color.TRANSPARENT),floatArrayOf(0f,.55f,1f),Shader.TileMode.CLAMP)
+        c.drawCircle(x,y,r*1.9f,paint);paint.shader=null
+        if(pref.theme==StudioTheme.NEURAL)neural(c,x,y,r,accent,time,audio) else metal(c,x,y,r,accent,time,audio)
     }
     private fun neural(c:Canvas,x:Float,y:Float,r:Float,accent:Int,t:Float,audio:Boolean){
         val rot=angleY+t*(if(phase==HydraPhase.THINKING).8f else .18f)
