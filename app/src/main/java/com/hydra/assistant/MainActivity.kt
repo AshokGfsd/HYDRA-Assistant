@@ -232,9 +232,19 @@ class MainActivity : ComponentActivity() {
         var apps by remember{mutableStateOf(SmartTouchService.approved(this@MainActivity))}
         var connected by remember{mutableStateOf(SmartTouchService.connected())}
         LaunchedEffect(included){if(included)lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){while(true){connected=SmartTouchService.connected();delay(1000)}}}
+        var shizukuStatus by remember{mutableStateOf(ShizukuTouch.status())}
+        var permissionMessage by remember{mutableStateOf("")}
+        LaunchedEffect(Unit){lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){while(true){shizukuStatus=ShizukuTouch.status();delay(1000)}}}
+        Text("Shizuku touch · pilot",style=MaterialTheme.typography.titleMedium)
+        Text(shizukuStatus,style=MaterialTheme.typography.bodyMedium)
+        Text("Install Shizuku and start it with wireless debugging. Authorize HYDRA here. Only explicitly confirmed Calculator key clicks are supported in this pilot. No arbitrary coordinates, background gestures or shell commands.",style=MaterialTheme.typography.bodySmall)
+        OutlinedButton(onClick={permissionMessage=ShizukuTouch.requestPermission()},modifier=Modifier.fillMaxWidth()){Text("Authorize Shizuku")}
+        if(permissionMessage.isNotBlank())Text(permissionMessage,style=MaterialTheme.typography.bodySmall)
+        Text("Try: Open Calculator yourself, invoke HYDRA, say Click 7, and confirm on screen.",style=MaterialTheme.typography.bodySmall)
+        HorizontalDivider()
         Text("Smart Touch",style=MaterialTheme.typography.titleMedium)
         if(!included){
-            Text("This standard APK has no accessibility service. The optional Smart Touch build supports limited user-directed control.",style=MaterialTheme.typography.bodySmall)
+            Text("This standard APK has no accessibility service. Use the Shizuku pilot above if authorized.",style=MaterialTheme.typography.bodySmall)
         }else{
             Text("HYDRA reads visible accessibility labels in apps you approve only when you ask for one action. It can click supported labels, scroll once or fill a focused search field. It does not record or upload screen data, operate in the background, send messages, enter credentials, perform payments or run AI-generated touch plans.",style=MaterialTheme.typography.bodySmall)
             Row(verticalAlignment=Alignment.CenterVertically){Text("Allow explicit Smart Touch commands",modifier=Modifier.weight(1f));Switch(checked=enabled,onCheckedChange={enabled=it;SmartTouchService.configure(this@MainActivity,enabled,apps)})}
