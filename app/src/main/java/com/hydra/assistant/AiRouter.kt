@@ -57,6 +57,7 @@ object AiRouter {
     suspend fun ask(context:Context,text:String):String{
         if(executing)return "An approved plan is running. Wait or stop HYDRA."
         clear()
+        SmartTouchPolicy.parse(text)?.let{return SmartTouchService.perform(context,it)}
         if(CommandParser.normalize(text) in setOf("scan screen","analyze screen","capture screen","scan my screen","screen scan pannu","screen analyze pannu","திரையை ஸ்கேன் செய்"))return VisionCapture.request(context)
         val find=ScreenReader.findTarget(text)
         if(find!=null)return ScreenReader.read(context,find=find)

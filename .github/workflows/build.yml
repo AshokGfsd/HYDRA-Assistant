@@ -50,7 +50,7 @@ jobs:
       - name: Verify notification listener is absent from merged APK
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree app/build/outputs/apk/debug/app-debug.apk AndroidManifest.xml > /tmp/hydra-manifest.txt
-          if grep -E "BIND_NOTIFICATION_LISTENER_SERVICE|NotificationListenerService|HydraNotificationAccess" /tmp/hydra-manifest.txt; then
+          if grep -E "BIND_NOTIFICATION_LISTENER_SERVICE|NotificationListenerService|HydraNotificationAccess|BIND_ACCESSIBILITY_SERVICE|SmartTouchService" /tmp/hydra-manifest.txt; then
             echo "Unexpected notification listener declaration"; exit 1
           fi
       - name: Check signing configuration
@@ -81,30 +81,69 @@ jobs:
           ks="$RUNNER_TEMP/hydra-signing.p12"
           trap 'rm -f "$ks"' EXIT
           printf '%s' "$KEYSTORE" | base64 --decode > "$ks"
-          gradle --no-daemon :app:assembleRelease
+          for attempt in 1 2 3; do
+            if gradle --no-daemon :app:assembleRelease; then break; fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep $((attempt * 20))
+          done
           sdk="$ANDROID_HOME/build-tools/35.0.0"
-          "$sdk/apksigner" sign --ks "$ks" --ks-key-alias hydra --ks-pass env:PASSWORD --key-pass env:PASSWORD --out HYDRA-v0.25.apk app/build/outputs/apk/release/app-release-unsigned.apk
-          "$sdk/apksigner" verify --verbose --print-certs HYDRA-v0.25.apk > "$RUNNER_TEMP/hydra-certs.txt"
+          "$sdk/apksigner" sign --ks "$ks" --ks-key-alias hydra --ks-pass env:PASSWORD --key-pass env:PASSWORD --out HYDRA-v0.26.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          "$sdk/apksigner" verify --verbose --print-certs HYDRA-v0.26.apk > "$RUNNER_TEMP/hydra-certs.txt"
           actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/hydra-certs.txt")
           expected=$(printf '%s' "$FINGERPRINT" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
           test -n "$actual" && test "$actual" = "$expected"
-          "$sdk/aapt" dump xmltree HYDRA-v0.25.apk AndroidManifest.xml > "$RUNNER_TEMP/hydra-release-manifest.txt"
-          if grep -E "BIND_NOTIFICATION_LISTENER_SERVICE|NotificationListenerService|HydraNotificationAccess" "$RUNNER_TEMP/hydra-release-manifest.txt"; then exit 1; fi
+          "$sdk/aapt" dump xmltree HYDRA-v0.26.apk AndroidManifest.xml > "$RUNNER_TEMP/hydra-release-manifest.txt"
+          if grep -E "BIND_NOTIFICATION_LISTENER_SERVICE|NotificationListenerService|HydraNotificationAccess|BIND_ACCESSIBILITY_SERVICE|SmartTouchService" "$RUNNER_TEMP/hydra-release-manifest.txt"; then exit 1; fi
           echo "Stable signing certificate verified."
       - uses: actions/upload-artifact@v4
         if: steps.signing.outputs.ready == 'true'
         with:
-          name: HYDRA-APK-v0.25
-          path: HYDRA-v0.25.apk
+          name: HYDRA-APK-v0.26
+          path: HYDRA-v0.26.apk
+          if-no-files-found: error
+      - name: Build and sign optional Smart Touch APK
+        if: steps.signing.outputs.ready == 'true'
+        env:
+          KEYSTORE: ${{ secrets.HYDRA_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.HYDRA_KEYSTORE_PASSWORD }}
+          FINGERPRINT: ${{ secrets.HYDRA_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ks="$RUNNER_TEMP/hydra-touch.p12"
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$KEYSTORE" | base64 --decode > "$ks"
+          for attempt in 1 2 3; do
+            if gradle --no-daemon :app:assembleSmartTouch; then break; fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep $((attempt * 20))
+          done
+          sdk="$ANDROID_HOME/build-tools/35.0.0"
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/smartTouch/*.apk)
+          test "${#apks[@]}" = 1
+          "$sdk/apksigner" sign --ks "$ks" --ks-key-alias hydra --ks-pass env:PASSWORD --key-pass env:PASSWORD --out HYDRA-SmartTouch-v0.26.apk "${apks[0]}"
+          "$sdk/apksigner" verify --verbose --print-certs HYDRA-SmartTouch-v0.26.apk > "$RUNNER_TEMP/touch-certs.txt"
+          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/touch-certs.txt")
+          expected=$(printf '%s' "$FINGERPRINT" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
+          test -n "$actual" && test "$actual" = "$expected"
+          "$sdk/aapt" dump xmltree HYDRA-SmartTouch-v0.26.apk AndroidManifest.xml > "$RUNNER_TEMP/touch-manifest.txt"
+          grep -q 'android.permission.BIND_ACCESSIBILITY_SERVICE' "$RUNNER_TEMP/touch-manifest.txt"
+          if grep -E "BIND_NOTIFICATION_LISTENER_SERVICE|NotificationListenerService|HydraNotificationAccess" "$RUNNER_TEMP/touch-manifest.txt"; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: steps.signing.outputs.ready == 'true'
+        with:
+          name: HYDRA-SmartTouch-APK-v0.26
+          path: HYDRA-SmartTouch-v0.26.apk
           if-no-files-found: error
       - name: Prepare temporary debug test APK
         if: steps.signing.outputs.ready == 'false'
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk HYDRA-v0.25-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose HYDRA-v0.25-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk HYDRA-v0.26-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose HYDRA-v0.26-debug.apk
       - uses: actions/upload-artifact@v4
         if: steps.signing.outputs.ready == 'false'
         with:
-          name: HYDRA-TEST-ONLY-v0.25-debug
-          path: HYDRA-v0.25-debug.apk
+          name: HYDRA-TEST-ONLY-v0.26-debug
+          path: HYDRA-v0.26-debug.apk
           if-no-files-found: error

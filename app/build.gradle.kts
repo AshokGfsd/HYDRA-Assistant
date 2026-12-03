@@ -2,7 +2,8 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id(
 android {
     namespace = "com.hydra.assistant"
     compileSdk = 35
-    defaultConfig { applicationId = "com.hydra.assistant"; minSdk = 30; targetSdk = 34; versionCode = 25; versionName = "0.25.0" }
+    defaultConfig { applicationId = "com.hydra.assistant"; minSdk = 30; targetSdk = 34; versionCode = 26; versionName = "0.26.0" }
+    buildTypes { create("smartTouch") { initWith(getByName("release")); matchingFallbacks += listOf("release") } }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }

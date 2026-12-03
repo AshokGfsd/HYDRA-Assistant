@@ -226,6 +226,24 @@ class MainActivity : ComponentActivity() {
         catch(e:Exception){State.flow.update{it.copy(voiceError="Command or voice output failed: ${e.javaClass.simpleName}",voiceStatus="Output failed",status="Check the command result.")}}
         finally{State.flow.update{it.copy(phase=HydraPhase.IDLE,micLevel=0f,bands=List(8){0f})}}
     }
+    @Composable private fun SmartTouchSettings(){
+        val included=remember{SmartTouchService.included(this@MainActivity)}
+        var enabled by remember{mutableStateOf(SmartTouchService.enabled(this@MainActivity))}
+        var apps by remember{mutableStateOf(SmartTouchService.approved(this@MainActivity))}
+        var connected by remember{mutableStateOf(SmartTouchService.connected())}
+        LaunchedEffect(included){if(included)lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){while(true){connected=SmartTouchService.connected();delay(1000)}}}
+        Text("Smart Touch",style=MaterialTheme.typography.titleMedium)
+        if(!included){
+            Text("This standard APK has no accessibility service. The optional Smart Touch build supports limited user-directed control.",style=MaterialTheme.typography.bodySmall)
+        }else{
+            Text("HYDRA reads visible accessibility labels in apps you approve only when you ask for one action. It can click supported labels, scroll once or fill a focused search field. It does not record or upload screen data, operate in the background, send messages, enter credentials, perform payments or run AI-generated touch plans.",style=MaterialTheme.typography.bodySmall)
+            Row(verticalAlignment=Alignment.CenterVertically){Text("Allow explicit Smart Touch commands",modifier=Modifier.weight(1f));Switch(checked=enabled,onCheckedChange={enabled=it;SmartTouchService.configure(this@MainActivity,enabled,apps)})}
+            SmartTouchPolicy.supportedApps.forEach{(pkg,label)->Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked=pkg in apps,enabled=enabled,onCheckedChange={checked->apps=if(checked)apps+pkg else apps-pkg;SmartTouchService.configure(this@MainActivity,enabled,apps)});Text(label)}}
+            OutlinedButton(enabled=enabled&&apps.isNotEmpty(),onClick={startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))},modifier=Modifier.fillMaxWidth()){Text("Open Android Accessibility settings")}
+            Text(if(connected&&enabled)"Service connected · user-directed only" else "Service not active",style=MaterialTheme.typography.bodySmall)
+            Text("Try: Click Search; Scroll down; Type music in the search box. Exact supported labels only. Unlabeled icons and raw coordinate taps are not supported. If Android blocks installation or permission, use the standard build or official Voice Access.",style=MaterialTheme.typography.bodySmall)
+        }
+    }
     @Composable private fun AgentSettingsCard(){
         val prefs=remember{getSharedPreferences("hydra",0)}
         var screen by remember{mutableStateOf(prefs.getBoolean("assist_screen",false))}
@@ -248,7 +266,8 @@ class MainActivity : ComponentActivity() {
                 Text("Application interaction",style=MaterialTheme.typography.titleMedium)
                 Text("Supported app search, map lookup, app settings, share and calendar drafts. All generated plans are reviewed before dispatch. Apps may not expose a search interface.",style=MaterialTheme.typography.bodySmall)
                 Text("Try: ‘Search Maps for Chennai Central’ or ‘Open settings for YouTube’. Calendar drafts require you to set the date and time manually.",style=MaterialTheme.typography.bodySmall)
-                Text("On-demand screen controls: say ‘list screen controls’ or ‘find Search on my screen’. HYDRA reports available labels and states; it does not tap them.",style=MaterialTheme.typography.bodySmall)
+                Text("On-demand screen controls: say ‘list screen controls’ or ‘find Search on my screen’. The standard build reports labels only.",style=MaterialTheme.typography.bodySmall)
+                SmartTouchSettings()
                 HorizontalDivider()
                 Text("Chess intelligence",style=MaterialTheme.typography.titleMedium)
                 Text("Private practice board with Stockfish analysis, legal moves, undo and FEN import. Requires Instabox chess setup. No live-game assistance or external screen interaction.",style=MaterialTheme.typography.bodySmall)
