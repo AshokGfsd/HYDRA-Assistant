@@ -46,7 +46,7 @@ jobs:
       - name: Prepare offline speech model
         run: python3 scripts/setup_model.py
       - name: Test and assemble
-        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+        run: bash scripts/gradle_retry.sh :app:testDebugUnitTest :app:assembleDebug
       - name: Verify notification listener is absent from merged APK
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree app/build/outputs/apk/debug/app-debug.apk AndroidManifest.xml > /tmp/hydra-manifest.txt
@@ -81,11 +81,7 @@ jobs:
           ks="$RUNNER_TEMP/hydra-signing.p12"
           trap 'rm -f "$ks"' EXIT
           printf '%s' "$KEYSTORE" | base64 --decode > "$ks"
-          for attempt in 1 2 3; do
-            if gradle --no-daemon :app:assembleRelease; then break; fi
-            if [ "$attempt" = 3 ]; then exit 1; fi
-            sleep $((attempt * 20))
-          done
+          bash scripts/gradle_retry.sh :app:assembleRelease
           sdk="$ANDROID_HOME/build-tools/35.0.0"
           "$sdk/apksigner" sign --ks "$ks" --ks-key-alias hydra --ks-pass env:PASSWORD --key-pass env:PASSWORD --out HYDRA-v0.27.apk app/build/outputs/apk/release/app-release-unsigned.apk
           "$sdk/apksigner" verify --verbose --print-certs HYDRA-v0.27.apk > "$RUNNER_TEMP/hydra-certs.txt"
