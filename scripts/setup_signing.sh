@@ -27,6 +27,6 @@ echo "Back up $dir securely before continuing. Losing the key prevents future up
 read -r -p "Upload the same key as encrypted GitHub Actions secrets? [y/N] " confirm
 case "$confirm" in y|Y) ;; *) exit 0;; esac
 base64 -w 0 "$key" | gh secret set HYDRA_KEYSTORE_BASE64 --repo "$repo"
-gh secret set HYDRA_KEYSTORE_PASSWORD --repo "$repo" < "$pass"
+tr -d '\r\n' < "$pass" | gh secret set HYDRA_KEYSTORE_PASSWORD --repo "$repo"
 printf '%s' "$fp" | gh secret set HYDRA_CERT_SHA256 --repo "$repo"
 echo "Persistent signing configured. Run the Build HYDRA APK workflow from the Actions page."

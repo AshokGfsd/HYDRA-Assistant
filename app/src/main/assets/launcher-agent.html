@@ -59,7 +59,7 @@ html[data-glow=true] .sheet.listening,html[data-glow=true] .sheet.speaking{box-s
 #orb,#neuralCanvas,#fallback{cursor:pointer;touch-action:none;-webkit-tap-highlight-color:transparent;outline:none;user-select:none}
 #orbWrap{-webkit-tap-highlight-color:transparent}
 #fallbackReveal{position:absolute;inset:0;pointer-events:none}#fallbackReveal[hidden]{display:none}
-#orb,#fallback{transition:filter 240ms ease}
+#orb,#fallback{transition:none}
 html[data-theme] .wave i{background:linear-gradient(to top,var(--bar-color,var(--core-accent,#55f5dc)),#eafaff)!important;box-shadow:0 0 8px var(--bar-color,var(--core-accent,#55f5dc))!important}
 @media(prefers-reduced-motion:reduce){#orb,#fallback{transition:none}}
 </style></head><body><main class="app" id="app"><div class="scrim" id="scrim" aria-hidden="true"></div>
@@ -487,7 +487,7 @@ function frame(now){requestAnimationFrame(frame);if(now-last<32||!app.classList.
    neural.col=paletteForColor(coreRgb,mode);
    if(spread&&neural.w&&neural.h){
     const ctx=neural.ctx,rect=neuralCv.getBoundingClientRect(),x=spread.x+$('orbWrap').getBoundingClientRect().left-rect.left,y=spread.y+$('orbWrap').getBoundingClientRect().top-rect.top;
-    ctx.save();ctx.beginPath();ctx.rect(0,0,neural.w,neural.h);ctx.arc(x,y,Math.max(.001,spread.r),0,TAU);ctx.clip('evenodd');
+    ctx.save();ctx.beginPath();ctx.rect(0,0,neural.w,neural.h);ctx.moveTo(x+Math.max(.001,spread.r),y);ctx.arc(x,y,Math.max(.001,spread.r),0,TAU);ctx.clip('evenodd');
     neural.col=paletteForColor(spread.old,mode);neural.draw(t);ctx.restore();
     ctx.save();ctx.beginPath();ctx.arc(x,y,Math.max(.001,spread.r),0,TAU);ctx.clip();
     neural.col=paletteForColor(coreRgb,mode);neural.draw(t,true);ctx.restore();

@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),vm=require('node:vm');
+const html=fs.readFileSync('app/src/main/assets/launcher-agent.html','utf8');
+const fn=html.match(/function waveRadius\(progress,x,y,width,height\)\{[^}]+\}/)?.[0];
+assert.ok(fn,'Missing radial reveal function');
+const radius=vm.runInNewContext(fn+'; waveRadius');
+assert.equal(radius(0,12,20,100,100),0);
+assert.equal(radius(1,12,20,100,100),Math.hypot(88,80));
+assert.ok(radius(.25,12,20,100,100)<radius(.75,12,20,100,100));
+assert.ok(radius(.5,12,20,100,100)>radius(.5,50,50,100,100));
+assert.ok(html.includes('startX:e.clientX,startY:e.clientY'),'Pointer origin must be retained');
+assert.ok(html.includes("ctx.clip('evenodd')"),'Old and new colors must be spatially separated');
+console.log('Contact-origin wave geometry tests passed');
