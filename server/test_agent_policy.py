@@ -59,4 +59,35 @@ class PlanPolicy(unittest.TestCase):
         with patch("gateway.urllib.request.urlopen",return_value=r) as mock:
             self.assertEqual([],plan_request("A complex request")["steps"])
             self.assertEqual(2,mock.call_count)
+class ScreenPlanPolicy(unittest.TestCase):
+    def test_screen_tools_need_capability(self):
+        plan={"reply":"","steps":[step("open_app","Settings"),step("screen_tap","Battery")]}
+        with self.assertRaises(ValueError):validate_plan(plan)
+        self.assertEqual(2,len(validate_plan(plan,True)["steps"]))
+    def test_launch_then_screen_only(self):
+        with self.assertRaises(ValueError):validate_plan({"reply":"","steps":[step("open_app","YouTube"),step("lock")]},True)
+        with self.assertRaises(ValueError):validate_plan({"reply":"","steps":[step("screen_home"),step("screen_tap","x")]},True)
+    def test_screen_args(self):
+        with self.assertRaises(ValueError):validate_plan({"reply":"","steps":[step("screen_scroll","sideways")]},True)
+        with self.assertRaises(ValueError):validate_plan({"reply":"","steps":[step("screen_type","","")]},True)
+        with self.assertRaises(ValueError):validate_plan({"reply":"","steps":[step("screen_back","x")]},True)
+        self.assertEqual(1,len(validate_plan({"reply":"","steps":[step("screen_scroll","down","Battery")]},True)["steps"]))
+    def test_six_steps_with_screen(self):
+        steps=[step("volume_up"),step("open_app","YouTube"),step("screen_tap","Search"),step("screen_type","","rathinamo"),step("play_result","rathinamo"),step("screen_back")]
+        self.assertEqual(6,len(validate_plan({"reply":"","steps":steps},True)["steps"]))
+        with self.assertRaises(ValueError):validate_plan({"reply":"","steps":steps+[step("volume_up")]},True)
+    def test_fast_play_with_screen(self):
+        self.assertEqual(["youtube_search","play_result"],[s["tool"] for s in plan_request("Open YouTube and play Rathinamo song",screen=True)["steps"]])
+        self.assertEqual(["youtube_search"],[s["tool"] for s in plan_request("Search YouTube for Rathinamo",screen=True)["steps"]])
+        self.assertEqual(["youtube_search"],[s["tool"] for s in plan_request("Open YouTube and play Rathinamo song")["steps"]])
+    def test_screen_prompt(self):
+        import json
+        from unittest.mock import patch, MagicMock
+        r=MagicMock()
+        r.__enter__.return_value.read.return_value=json.dumps({"message":{"content":json.dumps({"reply":"OK","steps":[]})}}).encode()
+        with patch("gateway.urllib.request.urlopen",return_value=r) as mock:
+            plan_request("Open settings and check battery usage",screen=True)
+            body=json.loads(mock.call_args.args[0].data)
+            self.assertIn("screen_tap",body["format"]["properties"]["steps"]["items"]["properties"]["tool"]["enum"])
+            self.assertNotIn("No arbitrary taps",body["messages"][0]["content"])
 if __name__=="__main__":unittest.main()

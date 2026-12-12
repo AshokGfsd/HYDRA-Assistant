@@ -14,6 +14,7 @@ object AiRouter {
     private var contextTime=0L
     private var executing=false
     private var executionJob:Job?=null
+    private val contextTargets=setOf("open_app","youtube_search","play_result","screen_tap","web_search","map_search","app_search")
     fun clear(){pending=null;expires=0;State.flow.update{it.copy(pendingAction="",planSteps=emptyList())}}
     fun clearContext(){recentContext="";contextTime=0}
     fun resetConversation(){executionJob?.cancel();clear();clearContext()}
@@ -47,7 +48,10 @@ object AiRouter {
                 if(!report.active){
                     report.receipts.forEach{receipt->State.log("Step ${receipt.index}: ${receipt.tool} · ${receipt.outcome.title} · ${receipt.attempts} attempt(s)")}
                     report.receipts.lastOrNull{it.outcome in setOf(Outcome.VERIFIED,Outcome.DISPATCHED,Outcome.MANUAL)}?.let{
-                        recentContext="Most recent tool: ${it.tool}; outcome: ${it.outcome.title}."
+                        // Media/app names help follow-ups ("play the next one"); message bodies and contacts are never kept.
+                        val step=plan.steps.getOrNull(it.index-1)
+                        val target=if(step!=null&&step.tool in contextTargets)step.target.take(60) else ""
+                        recentContext="Most recent tool: ${it.tool}${if(target.isNotBlank())" ($target)" else ""}; outcome: ${it.outcome.title}."
                         contextTime=SystemClock.elapsedRealtime()
                     }
                 }
@@ -84,9 +88,11 @@ object AiRouter {
             val route=AiClient.route(config,text,contextHint)
             if(route.mode!="action")return route.reply.ifBlank{"Could you say that another way?"}
             State.status("Preparing device action plan…")
-            val plan=AiClient.plan(config,text,contextHint)
+            val plan=AiClient.plan(config,text,contextHint,ShizukuTouch.ready())
             AgentPolicy.validate(plan.steps)?.let{return it}
             if(plan.steps.isEmpty())plan.reply.ifBlank{"Please clarify your request."}
+            // Read-only and reversible plans run straight away; anything that acts inside apps or drafts a message is reviewed.
+            else if(!ActionRegistry.needsReview(plan.steps))execute(context,plan)
             else{
                 pending=plan;expires=SystemClock.elapsedRealtime()+60000
                 val labels=plan.steps.map(AgentPolicy::label)

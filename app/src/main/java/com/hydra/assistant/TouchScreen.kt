@@ -10,10 +10,16 @@ import javax.xml.parsers.SAXParserFactory
 /** One node of a `uiautomator dump`, limited to what HYDRA needs. Nothing is stored or uploaded. */
 data class UiNode(
     val pkg:String,val text:String="",val desc:String="",val resource:String="",val className:String="",
-    val bounds:String="",val clickable:Boolean=false,val enabled:Boolean=true,val password:Boolean=false
-)
+    val bounds:String="",val clickable:Boolean=false,val enabled:Boolean=true,val password:Boolean=false,
+    val scrollable:Boolean=false,val focused:Boolean=false,val checked:Boolean=false,val selected:Boolean=false,
+    /** Index of the parent node in the dump, or -1 for the root. */
+    val parent:Int=-1
+){
+    val editable:Boolean get()=className.contains("EditText")
+    val label:String get()=desc.ifBlank{text}.trim()
+}
 data class DumpLimits(val nodes:Int,val bytes:Int)
-enum class TouchOutcome(val title:String){VERIFIED("Verified"),DISPATCHED("Dispatched · not verified"),FAILED("Failed"),STOPPED("Stopped")}
+enum class TouchOutcome(val title:String){VERIFIED("Verified"),DISPATCHED("Dispatched · not verified"),FAILED("Failed"),STOPPED("Stopped"),AMBIGUOUS("Needs your choice")}
 
 /** Result passed back over the Shizuku binder as five strings. */
 data class TouchResult(val outcome:TouchOutcome,val done:Int,val total:Int,val display:String,val message:String){
@@ -34,11 +40,14 @@ data class TouchResult(val outcome:TouchOutcome,val done:Int,val total:Int,val d
 object TouchScreen {
     val CALCULATOR=DumpLimits(600,262144)
     val YOUTUBE=DumpLimits(1500,1048576)
+    /** Any other app: larger trees such as Settings or long lists. */
+    val APP=DumpLimits(2500,2097152)
 
     /** Parses uiautomator XML. Rejects DOCTYPE/entities, malformed input and oversized trees. */
     fun parse(xml:String,maxNodes:Int):List<UiNode>?{
         if(xml.isBlank()||xml.contains("<!DOCTYPE",true)||xml.contains("<!ENTITY",true))return null
         val nodes=ArrayList<UiNode>()
+        val stack=ArrayDeque<Int>()
         return try{
             val factory=SAXParserFactory.newInstance().apply{isNamespaceAware=false;isValidating=false}
             factory.newSAXParser().parse(InputSource(StringReader(xml)),object:DefaultHandler(){
@@ -48,7 +57,14 @@ object TouchScreen {
                     if(nodes.size>=maxNodes)throw SAXException("node limit")
                     fun a(key:String)=value(attributes,key)
                     nodes+=UiNode(a("package"),a("text"),a("content-desc"),a("resource-id"),a("class"),a("bounds"),
-                        a("clickable")=="true",a("enabled")=="true",a("password")=="true")
+                        a("clickable")=="true",a("enabled")=="true",a("password")=="true",
+                        a("scrollable")=="true",a("focused")=="true",a("checked")=="true",a("selected")=="true",
+                        stack.lastOrNull()?:-1)
+                    stack.addLast(nodes.lastIndex)
+                }
+                override fun endElement(uri:String?,localName:String?,qName:String?){
+                    val name=qName?.ifEmpty{null}?:localName.orEmpty()
+                    if(name=="node")stack.removeLastOrNull()
                 }
             })
             nodes

@@ -48,6 +48,7 @@ object AgentTools {
         if(ctx.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked==true)return "Unlock your phone first."
         return try{
             if(s.tool in InteractionPolicy.tools)return AppInteraction.preflight(ctx,s)
+            if(s.tool in ActionRegistry.screenTools)return if(ShizukuTouch.ready())null else "On-screen steps need Shizuku. Open Agent and authorize it, then ask again."
             when(s.tool){
                 "volume_up","volume_down"->if(ctx.getSystemService(AudioManager::class.java)==null)"Audio controls unavailable." else null
                 "torch_on","torch_off"->{
@@ -84,10 +85,22 @@ object AgentTools {
             ToolResult(Outcome.UNKNOWN,"Flashlight request sent; state observation failed. Check manually.")
         }finally{runCatching{camera.unregisterTorchCallback(callback)}}
     }
+    private fun toolResult(r:TouchResult)=ToolResult(when(r.outcome){
+        TouchOutcome.VERIFIED->Outcome.VERIFIED;TouchOutcome.DISPATCHED->Outcome.DISPATCHED;TouchOutcome.FAILED->Outcome.FAILED
+        TouchOutcome.STOPPED->Outcome.SKIPPED;TouchOutcome.AMBIGUOUS->Outcome.MANUAL
+    },r.message)
+    private val screenActions=mapOf("screen_tap" to "tap","screen_scroll" to "scroll","screen_type" to "type","screen_back" to "back","screen_home" to "home","play_result" to "play_result")
+    /** With Shizuku, a launch is verified by checking the app actually came to the front. */
+    private suspend fun verifyLaunch(ctx:Context,pkg:String?,dispatched:ToolResult):ToolResult{
+        if(pkg.isNullOrBlank()||!ShizukuTouch.ready())return dispatched
+        val r=ShizukuTouch.screen(ctx,"observe_app",pkg,"")
+        return if(r.outcome==TouchOutcome.VERIFIED)ToolResult(Outcome.VERIFIED,dispatched.message.substringBefore(" Foreground")+" It is in front.") else ToolResult(Outcome.UNKNOWN,"Launch requested, but the app was not seen in front. No further steps run.")
+    }
     suspend fun run(ctx:Context,s:AgentStep):ToolResult {
         if(ctx.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked==true)return fail("Unlock your phone first.")
         return try {
             if(s.tool in InteractionPolicy.tools)return AppInteraction.run(ctx,s)
+            screenActions[s.tool]?.let{action->return toolResult(ShizukuTouch.screen(ctx,action,s.target,s.text))}
             when(s.tool){
                 "volume_up","volume_down"->{
                     val a=ctx.getSystemService(AudioManager::class.java)?:return fail("Volume unavailable.")
@@ -106,14 +119,17 @@ object AgentTools {
                     ToolResult(if(msg.contains("unavailable",true))Outcome.FAILED else Outcome.VERIFIED,msg)
                 }
                 "open_app"->{
+                    val resolved=AppLauncher.resolve(ctx,s.target)
                     val msg=AppLauncher.open(ctx,s.target)
-                    if(msg.startsWith("Opening "))ToolResult(Outcome.DISPATCHED,"$msg Foreground not independently verified.") else fail(msg)
+                    if(msg.startsWith("Opening "))verifyLaunch(ctx,resolved.intent?.`package`?:resolved.intent?.component?.packageName,ToolResult(Outcome.DISPATCHED,"$msg Foreground not independently verified.")) else fail(msg)
                 }
                 "youtube_search"->{
                     val url=Uri.Builder().scheme("https").authority("www.youtube.com").path("results").appendQueryParameter("search_query",s.target).build()
                     val specific=Intent(Intent.ACTION_VIEW,url).setPackage("com.google.android.youtube")
-                    val ok=dispatch(ctx,specific)||dispatch(ctx,Intent(Intent.ACTION_VIEW,url))
-                    dispatchResult(ok,"YouTube search requested. Choose the correct result to play.","No app could open YouTube search.",true)
+                    val app=dispatch(ctx,specific)
+                    val ok=app||dispatch(ctx,Intent(Intent.ACTION_VIEW,url))
+                    val sent=dispatchResult(ok,"YouTube search requested. Choose the correct result to play.","No app could open YouTube search.",true)
+                    if(app&&ShizukuTouch.ready())verifyLaunch(ctx,"com.google.android.youtube",ToolResult(Outcome.DISPATCHED,"YouTube search for “${s.target}” opened.")) else sent
                 }
                 "web_search"->{
                     val url=Uri.Builder().scheme("https").authority("www.google.com").path("search").appendQueryParameter("q",s.target).build()

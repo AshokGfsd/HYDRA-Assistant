@@ -41,6 +41,19 @@ class ShizukuCalculatorService(private val ctx:Context):IHydraTouch.Stub(){
         }
         override fun tapAt(x:Int,y:Int):Boolean=runCommand(listOf("/system/bin/input","tap",x.toString(),y.toString()),3)!=null
         override fun sleep(ms:Long){Thread.sleep(ms)}
+        override fun foreground():String?=runCommand(listOf("/system/bin/dumpsys","window","windows"))?.let(ShizukuTouchPolicy::foregroundPackage)
+        override fun swipe(x1:Int,y1:Int,x2:Int,y2:Int,ms:Int):Boolean{
+            if(listOf(x1,y1,x2,y2).any{it !in 0..10000}||ms !in 50..2000)return false
+            return runCommand(listOf("/system/bin/input","swipe",x1.toString(),y1.toString(),x2.toString(),y2.toString(),ms.toString()),4)!=null
+        }
+        override fun typeText(text:String):Boolean{
+            if(!ScreenPolicy.typeable(text))return false
+            return runCommand(listOf("/system/bin/input","text",text.replace(" ","%s")),5)!=null
+        }
+        override fun keys(codes:List<String>):Boolean{
+            if(codes.isEmpty()||codes.size>130||codes.any{it !in ScreenPolicy.keys})return false
+            return runCommand(listOf("/system/bin/input","keyevent")+codes,8)!=null
+        }
     }
     private fun guarded(total:Int,block:()->TouchResult):Array<String>{
         if(!authorized())return TouchResult.failed("Unauthorized Shizuku session.",total).encode()
@@ -56,6 +69,11 @@ class ShizukuCalculatorService(private val ctx:Context):IHydraTouch.Stub(){
         stop=false
         return try{TouchRunner.inspect(device)}catch(_:Exception){"Touch check failed on this device."}
     }
+    @Synchronized override fun screenAction(action:String?,target:String?,text:String?):Array<String> =
+        guarded(1){
+            val a=action.orEmpty();val t=target.orEmpty().take(120);val x=text.orEmpty().take(120)
+            if(a !in ScreenAgent.actions)TouchResult.failed("Unsupported screen action.",1) else ScreenAgent.run(device,a,t,x)
+        }
     override fun cancel(){if(Binder.getCallingUid()==uid)stop=true}
     override fun destroy(){System.exit(0)}
 }

@@ -7,6 +7,13 @@ interface TouchDevice{
     fun readScreen(limits:DumpLimits):List<UiNode>?
     fun tapAt(x:Int,y:Int):Boolean
     fun sleep(ms:Long)
+    /** Package of the focused window, whatever it is. */
+    fun foreground():String?=null
+    fun swipe(x1:Int,y1:Int,x2:Int,y2:Int,ms:Int):Boolean=false
+    /** Types text through `input text`; callers check [ScreenPolicy.typeable] first. */
+    fun typeText(text:String):Boolean=false
+    /** Key events from [ScreenPolicy.keys] only. */
+    fun keys(codes:List<String>):Boolean=false
 }
 
 /** One confirmed request at a time: read the screen, tap, read it again, and stop at the first doubt. */

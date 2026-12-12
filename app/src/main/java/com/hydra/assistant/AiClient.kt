@@ -107,11 +107,12 @@ object AiClient {
         val mode=res.getString("mode");require(mode in setOf("chat","action","clarify"))
         return Route(mode,res.getString("reply").take(1000))
     }
-    suspend fun plan(config: AiConfig, text: String, context: String): AgentPlan {
+    suspend fun plan(config: AiConfig, text: String, context: String, screen:Boolean=false): AgentPlan {
         val body=JSONObject().put("text",text.take(1200)).put("context",context.take(500))
+        if(screen)body.put("capabilities",org.json.JSONArray().put("screen"))
         val res=request(config,"/v1/plan",body.toString().toByteArray(Charsets.UTF_8))
         val steps=res.getJSONArray("steps")
-        require(steps.length()<=4)
+        require(steps.length()<=ActionRegistry.MAX_STEPS)
         val plan=AgentPlan(res.getString("reply").take(1000),(0 until steps.length()).map{i->
             val s=steps.getJSONObject(i)
             require(s.keys().asSequence().toSet()==setOf("tool","target","text"))

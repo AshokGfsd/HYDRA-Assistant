@@ -137,13 +137,7 @@ class LauncherAgentOverlay(
         if(!shown||!ready||disposed)return
         lastRender=SystemClock.elapsedRealtime()
         val s=current;val p=StudioAppearance.flow.value;val phase=s.phase
-        val status=(if(s.speechTest)"TEST · " else "")+when(phase){
-            HydraPhase.IDLE->if(s.ready)"CORE ONLINE · STANDBY" else "CORE · STANDBY"
-            HydraPhase.LISTENING->if(s.followUp)"FOLLOW-UP · ${s.turnsLeft} LEFT" else "VOICE INPUT ACTIVE"
-            HydraPhase.THINKING->"UNDERSTANDING REQUEST"
-            HydraPhase.PROCESSING->"EXECUTING PLAN"
-            HydraPhase.SPEAKING->"VOICE RESPONSE"
-        }
+        val status=AgentStatus.overline(s)
         val headline=when(phase){
             HydraPhase.IDLE->s.response.ifBlank{if(s.listening&&!s.ready)"Starting voice engine…" else "What’s on your mind?"}
             HydraPhase.LISTENING->"I'm listening…"

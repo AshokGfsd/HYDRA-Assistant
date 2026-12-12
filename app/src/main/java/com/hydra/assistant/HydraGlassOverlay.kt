@@ -194,13 +194,7 @@ class HydraGlassOverlay(
         lastState=state
         if(appearance!=StudioAppearance.flow.value)applyAppearance(StudioAppearance.flow.value)
         val phase=state.phase
-        status.text=(if(state.speechTest)"TEST · " else "")+when(phase){
-            HydraPhase.IDLE->if(state.ready)"● CORE ONLINE · STANDBY" else "○ CORE · STANDBY"
-            HydraPhase.LISTENING->if(state.followUp)"● FOLLOW-UP · ${state.turnsLeft} LEFT" else "● VOICE INPUT ACTIVE"
-            HydraPhase.THINKING->"◉ UNDERSTANDING REQUEST"
-            HydraPhase.PROCESSING->"◉ EXECUTING PLAN"
-            HydraPhase.SPEAKING->"● VOICE RESPONSE"
-        }
+        status.text=(if(phase==HydraPhase.IDLE&&!state.ready)"○ " else "● ")+AgentStatus.overline(state)
         status.setTextColor(appearance.theme.tint(phase))
         headline.text=when(phase){
             HydraPhase.LISTENING->"I'm listening…"

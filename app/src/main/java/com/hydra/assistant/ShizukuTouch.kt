@@ -27,7 +27,7 @@ import rikka.shizuku.Shizuku
 import kotlin.coroutines.resume
 
 object ShizukuTouch {
-    private const val CONNECTED="Connected · ADB shell authorized"
+    private const val CONNECTED=Capabilities.SHIZUKU_READY
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
     private var job:Job?=null
     @Volatile private var service:IHydraTouch?=null
@@ -95,6 +95,17 @@ object ShizukuTouch {
             Toast.makeText(app,message,Toast.LENGTH_LONG).show()
         }
     }
+    /** One closed-loop screen action for an approved plan step. The confirmation is the plan review. */
+    suspend fun screen(ctx:Context,action:String,target:String,text:String):TouchResult{
+        if(!ready())return TouchResult.failed("Screen control needs Shizuku. Open Agent and authorize it.",1)
+        if(locked(ctx))return TouchResult.failed("Unlock the phone first.",1)
+        return bound(ctx,{TouchResult.failed(it,1)}){touch->
+            val call=async(Dispatchers.IO){touch.screenAction(action,target,text)}
+            val raw=try{call.await()}
+            catch(e:CancellationException){withContext(NonCancellable+Dispatchers.IO){runCatching{touch.cancel()}};throw e}
+            runCatching{TouchResult.decode(raw)}.getOrNull()?:TouchResult.failed("HYDRA could not read the screen result.",1)
+        }
+    }
     /** Emergency stop: the service stops before its next tap. */
     fun cancel(){
         val touch=service
@@ -122,7 +133,7 @@ object ShizukuTouch {
         }
     }
     private suspend fun <T> bound(ctx:Context,unavailable:(String)->T,block:suspend CoroutineScope.(IHydraTouch)->T):T{
-        val args=Shizuku.UserServiceArgs(ComponentName(ctx,ShizukuCalculatorService::class.java)).daemon(false).processNameSuffix("hydra_touch").version(28)
+        val args=Shizuku.UserServiceArgs(ComponentName(ctx,ShizukuCalculatorService::class.java)).daemon(false).processNameSuffix("hydra_touch").version(29)
         var connection:ServiceConnection?=null
         try{
             val binder=withTimeoutOrNull(6000){

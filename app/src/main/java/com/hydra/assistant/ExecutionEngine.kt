@@ -47,7 +47,7 @@ object ExecutionEngine {
                 current=i;rows[i]=rows[i].copy(outcome=Outcome.RUNNING,attempts=1)
                 emit(true,"Step ${i+1} of ${steps.size}")
                 var result=perform(steps[i])
-                if(result.outcome==Outcome.FAILED&&steps[i].tool in retryableReads){
+                if(result.outcome==Outcome.FAILED&&steps[i].tool in retryableReads&&(ActionRegistry.spec(steps[i].tool)?.retries?:0)>0){
                     waitBeforeRetry();currentCoroutineContext().ensureActive()
                     rows[i]=rows[i].copy(attempts=2);emit(true,"Retrying read-only step ${i+1}")
                     result=perform(steps[i])

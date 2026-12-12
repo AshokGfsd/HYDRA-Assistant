@@ -49,9 +49,11 @@ object ShizukuTouchPolicy {
     }
     fun keyName(key:String)=if(key=="clear")"Clear" else key
 
-    fun focus(raw:String,allowed:Set<String> =packages):String? {
+    fun focus(raw:String,allowed:Set<String> =packages):String? =foregroundPackage(raw)?.takeIf{it in allowed}
+    /** Package of the focused window from `dumpsys window windows`, unfiltered. */
+    fun foregroundPackage(raw:String):String? {
         val line=raw.lineSequence().firstOrNull{it.trimStart().startsWith("mCurrentFocus=")}?:return null
-        return Regex("""\bu\d+\s+([a-zA-Z0-9_.]+)/""").find(line)?.groupValues?.get(1)?.takeIf{it in allowed}
+        return Regex("""\bu\d+\s+([a-zA-Z0-9_.]+)/""").find(line)?.groupValues?.get(1)
     }
     /** Google/AOSP and Xiaomi resource IDs first, then exact labels (Samsung and others expose text or descriptions). */
     fun nodeKey(text:String,description:String,resource:String):String? {
