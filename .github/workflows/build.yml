@@ -116,3 +116,23 @@ jobs:
           name: HYDRA-TEST-ONLY-v0.29-debug
           path: HYDRA-v0.29-debug.apk
           if-no-files-found: error
+  # Review aid for development branches: publish screen renders to a throwaway branch.
+  # Runs separately so the signing job keeps read-only repository permissions.
+  publish-screens:
+    needs: build
+    if: always() && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: HYDRA-screens
+          path: screens
+      - name: Push renders to ci-screens
+        run: |
+          cd screens
+          git init -q -b ci-screens
+          git config user.name "hydra-ci"; git config user.email "ci@localhost"
+          git add -A && git commit -qm "Screen renders for ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-screens

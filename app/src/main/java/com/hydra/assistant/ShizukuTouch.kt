@@ -16,6 +16,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
@@ -132,29 +133,51 @@ object ShizukuTouch {
             }
         }
     }
+    // One helper process, kept connected while HYDRA runs (non-daemon: it exits with HYDRA).
+    // Starting it means Shizuku launching HYDRA's APK as a shell process, which can take many
+    // seconds on a large APK, so it starts once and is reused instead of per request.
+    private var binder:IBinder?=null
+    private var connection:ServiceConnection?=null
+    private var connecting:kotlinx.coroutines.Deferred<String?>?=null
+    private const val START_TIMEOUT_MS=25000L
+    private fun args(ctx:Context)=Shizuku.UserServiceArgs(ComponentName(ctx,ShizukuCalculatorService::class.java)).daemon(false).processNameSuffix("hydra_touch").version(29)
+    private fun alive()=binder?.let{runCatching{it.pingBinder()}.getOrDefault(false)}==true
+    /** Starts the helper in the background so the first request doesn't wait. Safe to call often. */
+    fun warmUp(ctx:Context){if(ready()&&!alive()&&connecting==null)scope.launch{connect(ctx.applicationContext)}}
+    /** Returns null when connected, else the reason it failed. */
+    private suspend fun connect(ctx:Context):String?{
+        if(alive())return null
+        connecting?.let{return it.await()}
+        val job=scope.async{
+            val c=object:ServiceConnection{
+                override fun onServiceConnected(name:ComponentName?,service:IBinder?){binder=service}
+                override fun onServiceDisconnected(name:ComponentName?){binder=null}
+            }
+            binder=null;connection=c
+            try{Shizuku.bindUserService(args(ctx),c)}catch(e:Exception){return@async "Shizuku refused to start the helper (${e.javaClass.simpleName}: ${e.message?.take(80)})."}
+            val start=android.os.SystemClock.elapsedRealtime()
+            while(android.os.SystemClock.elapsedRealtime()-start<START_TIMEOUT_MS){
+                if(alive())return@async null
+                if(android.os.SystemClock.elapsedRealtime()-start>3000)State.status("Starting HYDRA's Shizuku helper… the first start can take up to 20 seconds.")
+                delay(250)
+            }
+            runCatching{Shizuku.unbindUserService(args(ctx),c,true)}
+            connection=null
+            "HYDRA's Shizuku helper did not start within 25 seconds. In Shizuku tap Stop, then Start again, reopen HYDRA and retry."
+        }
+        connecting=job
+        return try{job.await()}finally{if(connecting===job)connecting=null}
+    }
     private suspend fun <T> bound(ctx:Context,unavailable:(String)->T,block:suspend CoroutineScope.(IHydraTouch)->T):T{
-        val args=Shizuku.UserServiceArgs(ComponentName(ctx,ShizukuCalculatorService::class.java)).daemon(false).processNameSuffix("hydra_touch").version(29)
-        var connection:ServiceConnection?=null
         try{
-            val binder=withTimeoutOrNull(6000){
-                suspendCancellableCoroutine<IBinder?>{cont->
-                    val c=object:ServiceConnection{
-                        override fun onServiceConnected(name:ComponentName?,service:IBinder?){if(cont.isActive)cont.resume(service)}
-                        override fun onServiceDisconnected(name:ComponentName?){if(cont.isActive)cont.resume(null)}
-                    }
-                    connection=c
-                    runCatching{Shizuku.bindUserService(args,c)}.onFailure{if(cont.isActive)cont.resume(null)}
-                }
-            }?:return unavailable("Shizuku service did not connect. No tap was sent.")
-            val touch=IHydraTouch.Stub.asInterface(binder)
+            connect(ctx)?.let{return unavailable("$it No tap was sent.")}
+            val touch=IHydraTouch.Stub.asInterface(binder?:return unavailable("Shizuku helper disconnected. No tap was sent."))
             service=touch
             return coroutineScope{block(touch)}
         }catch(e:CancellationException){throw e}
-        catch(_:Exception){return unavailable("Shizuku touch failed. Check the connection.")}
-        finally{
-            service=null
-            connection?.let{runCatching{Shizuku.unbindUserService(args,it,true)}}
-        }
+        catch(e:android.os.RemoteException){binder=null;return unavailable("Shizuku helper stopped (${e.javaClass.simpleName}). Try again.")}
+        catch(e:Exception){return unavailable("Shizuku touch failed: ${e.javaClass.simpleName}.")}
+        finally{service=null}
     }
     private suspend fun speak(ctx:Context,text:String){
         val voice=ResponseVoice(ctx)

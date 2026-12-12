@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity(), HydraUi {
             HydraApp(state, appearance, this)
         }
     }
+    override fun onResume() { super.onResume(); ShizukuTouch.warmUp(this) }
 
     // ---- HydraUi ----
     override val versionName: String get() = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
