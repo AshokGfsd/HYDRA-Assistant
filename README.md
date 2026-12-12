@@ -1,6 +1,6 @@
-# HYDRA Assistant v0.12
+# HYDRA Assistant v0.27
 
-Native Android assistant for Android 11+. No Shizuku, Developer Options, ADB, wireless debugging or root. Select HYDRA as default assistant and explicitly enable Hey Hydra. Wait for microphone ready. Android may suspend screen-off software wake listening; default pauses when display turns off. No OEM hardware wake-word enrollment or privileged network toggling is assumed.
+Native Android assistant for Android 11+. The core assistant needs no root. Optional on-screen touch control (v0.27 pilot) uses Shizuku started through wireless debugging; everything else works without Shizuku, Developer Options or ADB. The release notes below are kept in version order, so early sections describe the original design. Select HYDRA as default assistant and explicitly enable Hey Hydra. Wait for microphone ready. Android may suspend screen-off software wake listening; default pauses when display turns off. No OEM hardware wake-word enrollment or privileged network toggling is assumed.
 
 ## Actions
 - Code A: screen lock after granting Device Admin (force-lock only).

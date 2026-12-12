@@ -23,10 +23,18 @@ class ShizukuCalculatorService(private val ctx:Context):IHydraTouch.Stub(){
         }finally{out.delete()}
     }
     private fun focused()=runCommand(listOf("/system/bin/dumpsys","window","windows"))?.let(ShizukuTouchPolicy::focus)
+    /** The assistant panel can take a moment to close; wait briefly for Calculator to regain focus. */
+    private fun awaitCalculator():String?{
+        repeat(8){attempt->
+            focused()?.let{return it}
+            if(attempt<7)Thread.sleep(250)
+        }
+        return null
+    }
     @Synchronized override fun clickCalculator(key:String):String{
         if(Binder.getCallingUid()!=uid||Process.myUid()!=2000)return "Unauthorized Shizuku session."
         val desired=ShizukuTouchPolicy.key(key)?:return "Unsupported calculator key."
-        val pkg=focused()?:return "Open Calculator full screen first. No tap was sent."
+        val pkg=awaitCalculator()?:return "Open Calculator full screen first. No tap was sent."
         val xml=File.createTempFile("hydra-ui-",".xml",File("/data/local/tmp"))
         return try{
             if(runCommand(listOf("/system/bin/uiautomator","dump",xml.absolutePath),8)==null||xml.length() !in 1..262144||focused()!=pkg)return "Could not verify Calculator screen. No tap was sent."

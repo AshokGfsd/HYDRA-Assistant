@@ -4,9 +4,20 @@ package com.hydra.assistant
 object ShizukuTouchPolicy {
     val packages=setOf("com.google.android.calculator","com.android.calculator2")
     private val keys=setOf("0","1","2","3","4","5","6","7","8","9","+","−","×","÷","=",".","clear")
+    /** Spoken forms. Vosk and many speech providers return number words, not digits. */
+    val spokenKeys=linkedMapOf(
+        "zero" to "0","one" to "1","two" to "2","three" to "3","four" to "4",
+        "five" to "5","six" to "6","seven" to "7","eight" to "8","nine" to "9",
+        "plus" to "+","add" to "+","minus" to "−","subtract" to "−",
+        "times" to "×","into" to "×","multiply" to "×","multiplied by" to "×",
+        "divide" to "÷","divided by" to "÷",
+        "equals" to "=","equal" to "=","equal to" to "=",
+        "point" to ".","dot" to ".","decimal point" to ".",
+        "clear" to "clear","all clear" to "clear"
+    )
     fun key(raw:String):String? {
-        val value=SmartTouchPolicy.key(raw)
-        val normalized=when(value){"plus"->"+";"minus","-"->"−";"multiply","*"->"×";"divide","/"->"÷";"equals"->"=";"decimal point"->".";"all clear","ac","c"->"clear";else->value}
+        val value=SmartTouchPolicy.key(raw).removePrefix("the ").removeSuffix(" key").removeSuffix(" button").trim()
+        val normalized=spokenKeys[value]?:when(value){"-"->"−";"*","x"->"×";"/"->"÷";"ac","c"->"clear";else->value}
         return normalized.takeIf{it in keys}
     }
     fun focus(raw:String):String? {

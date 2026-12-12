@@ -47,11 +47,13 @@ object CommandParser {
                 add("hey assistant $verb code $letter")
             }
         }
-        for (phrase in natural.keys + queries + mediaQueries.keys + NativePhrases.values.keys + AppRequests.englishPhrases + listOf("stop listening", "stop hydra", "confirm action", "cancel action")) {
+        for (phrase in natural.keys + queries + mediaQueries.keys + NativePhrases.values.keys + AppRequests.englishPhrases + touchPhrases + listOf("stop listening", "stop hydra", "confirm action", "cancel action")) {
             add(phrase); add("hey assistant $phrase")
         }
         addAll(toList().filter { it.startsWith("hey assistant ") }.map { it.replaceFirst("hey assistant", "hey hydra") })
     }.distinct()
+    /** Calculator key taps the focused decoder must be able to hear; the touch policy still validates them. */
+    private val touchPhrases: List<String> = listOf("click", "tap", "press").flatMap { verb -> ShizukuTouchPolicy.spokenKeys.keys.map { "$verb $it" } }
     private val wakeWords = listOf("hey hydra", "hey assistant", "hey high draw", "hey hydro")
     fun shortWakePhrases(): List<String> = wakeWords + "[unk]"
     fun isExactWake(input: String): Boolean = normalize(input) in wakeWords

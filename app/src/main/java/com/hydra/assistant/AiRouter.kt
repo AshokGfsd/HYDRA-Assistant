@@ -58,8 +58,13 @@ object AiRouter {
         if(executing)return "An approved plan is running. Wait or stop HYDRA."
         clear()
         SmartTouchPolicy.parse(text)?.let{request->
-            if(ShizukuTouch.ready()||!SmartTouchService.included(context))return ShizukuTouch.request(context,request)
-            return SmartTouchService.perform(context,request)
+            val calculatorKey=request.kind==SmartTouchPolicy.Kind.CLICK&&ShizukuTouchPolicy.key(request.target)!=null
+            val smartTouch=SmartTouchService.included(context)
+            return when{
+                calculatorKey&&(ShizukuTouch.ready()||!smartTouch)->ShizukuTouch.request(context,request)
+                smartTouch->SmartTouchService.perform(context,request)
+                else->"This build only supports Calculator key taps through Shizuku, for example: click seven. Scrolling, typing and other apps are not supported yet."
+            }
         }
         if(CommandParser.normalize(text) in setOf("scan screen","analyze screen","capture screen","scan my screen","screen scan pannu","screen analyze pannu","திரையை ஸ்கேன் செய்"))return VisionCapture.request(context)
         val find=ScreenReader.findTarget(text)

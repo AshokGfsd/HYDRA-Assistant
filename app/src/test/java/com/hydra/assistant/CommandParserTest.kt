@@ -13,7 +13,7 @@ class CommandParserTest {
         assertTrue(phrases.contains("activate code b and code c"))
         assertTrue(phrases.contains("hey assistant deactivate code b and c"))
         for (phrase in phrases.filter { it != "[unk]" && !CommandParser.isExactWake(it) }) {
-            assertTrue(phrase, CommandParser.parse(phrase, true).let { it is Heard.Execute || it is Heard.Query || it is Heard.Stop || it is Heard.Native })
+            assertTrue(phrase, CommandParser.parse(phrase, true).let { it is Heard.Execute || it is Heard.Query || it is Heard.Stop || it is Heard.Native } || isCalculatorTouch(phrase))
         }
     }
     @Test fun newWakeAndNaturalLanguage() {
@@ -55,4 +55,10 @@ class CommandParserTest {
     @Test fun rejectUnknown() { assertEquals(Heard.Invalid, CommandParser.parse("Hey Assistant activate code b and code d")) }
     @Test fun rejectUnlock() { assertEquals(Heard.Invalid, CommandParser.parse("Hey Assistant deactivate code a")) }
     @Test fun lockLast() { assertEquals(Heard.Execute(Command(listOf(Code.B, Code.C, Code.A), true)), CommandParser.parse("Hey Assistant activate code A and C and B")) }
+    /** Touch phrases are routed to AiRouter, which hands them to the Shizuku calculator policy. */
+    private fun isCalculatorTouch(phrase: String): Boolean {
+        val body = listOf("hey hydra ", "hey assistant ").fold(phrase) { t, w -> t.removePrefix(w) }
+        val request = SmartTouchPolicy.parse(body) ?: return false
+        return request.kind == SmartTouchPolicy.Kind.CLICK && ShizukuTouchPolicy.key(request.target) != null
+    }
 }
