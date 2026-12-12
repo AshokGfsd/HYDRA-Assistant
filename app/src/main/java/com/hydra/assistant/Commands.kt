@@ -63,6 +63,7 @@ object CommandParser {
     private val natural = mapOf("lock my phone" to "activate code a", "lock screen" to "activate code a", "turn on mobile data" to "activate code b", "turn off mobile data" to "deactivate code b", "turn on hotspot" to "activate code c", "turn off hotspot" to "deactivate code c", "turn on mobile data and hotspot" to "activate code b and c")
     private val queries = listOf("what time is it", "what is the date", "battery level", "what can you do", "what is on my screen", "open chess practice", "chess practice", "list screen controls", "what buttons are on my screen", "scan screen", "analyze screen", "capture screen", "end conversation", "that is all", "thats all", "goodbye hydra")
     private val mediaQueries=mapOf(
+        "next video" to "media_next","play next video" to "media_next","previous video" to "media_previous","pause video" to "media_pause","resume video" to "media_resume","skip" to "media_next","adutha song podu" to "media_next","adutha video podu" to "media_next",
         "next song" to "media_next","play next song" to "media_next","play the next one" to "media_next","next track" to "media_next","next song pannu" to "media_next",
         "previous song" to "media_previous","previous track" to "media_previous",
         "pause music" to "media_pause","pause song" to "media_pause","pause playback" to "media_pause",
@@ -81,6 +82,7 @@ object CommandParser {
         if (text in setOf("stop hydra", "stop listening")) return Heard.Stop
         if (text in queries || text in setOf("confirm action", "cancel action")) return Heard.Query(text)
         mediaQueries[text]?.let{return Heard.Query(it)}
+        MediaIntent.match(text)?.let{return Heard.Query(it)}
         NativePhrases.values[text]?.let { return Heard.Native(it) }
         AppRequests.target(text)?.let { return Heard.Native("app:$it") }
         text = natural[text] ?: text
@@ -139,3 +141,29 @@ object AppRequests {
         return aliases[result] ?: result
     }
 }
+
+/** Media controls in many phrasings (English, Tanglish, Tamil), answered on the phone without the AI. */
+object MediaIntent {
+    private const val THING="(?: (?:the|this|a))?(?: (?:one|song|songs|video|videos|track|music|paatu|paattu|pattu|பாட்டு|பாடல்|வீடியோ|playback|it))?"
+    private const val TAIL="(?: (?:please|now|podu|pannu|pannunga|play|போடு|பண்ணு|பண்ணுங்க))?"
+    private val next=Regex("^(?:please )?(?:(?:play|go to|skip to|change to|put) )?(?:the )?(?:next|adutha|adhutha|அடுத்த)$THING$TAIL$|^(?:please )?skip$THING$TAIL$")
+    private val previous=Regex("^(?:please )?(?:(?:play|go back to|go to|put) )?(?:the )?(?:previous|munnadi|munnaadi|முந்தைய)$THING$TAIL$")
+    private val pause=Regex("^(?:please )?(?:pause|stop|niruthu|nirutthu|நிறுத்து)$THING$TAIL$")
+    /** Tamil word order: object first, verb last ("song niruthu", "video pause pannu"). */
+    private val pauseTamil=Regex("^(?:the )?(?:song|video|music|paatu|paattu|pattu|பாட்டு|பாட்டை|பாடல்|வீடியோ)(?: (?:pause|niruthu|nirutthu|stop))?(?: pannu| pannunga| பண்ணு)?(?: niruthu| nirutthu| நிறுத்து)?$")
+    private val resume=Regex("^(?:please )?(?:resume|continue|unpause|continue playing)$THING$TAIL$")
+    fun match(text:String):String?{
+        val t=text.trim()
+        // "stop" alone, "stop hydra" and "stop listening" stay with the assistant controls.
+        if(t=="stop"||t.startsWith("stop hydra")||t.startsWith("stop listening"))return null
+        return when{
+            next.matches(t)->"media_next"
+            previous.matches(t)->"media_previous"
+            pause.matches(t)->"media_pause"
+            pauseTamil.matches(t)&&Regex("pause|niruthu|nirutthu|நிறுத்து|stop").containsMatchIn(t)->"media_pause"
+            resume.matches(t)->"media_resume"
+            else->null
+        }
+    }
+}
+

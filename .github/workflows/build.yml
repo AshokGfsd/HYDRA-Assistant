@@ -91,30 +91,30 @@ jobs:
           printf '%s' "$KEYSTORE" | base64 --decode > "$ks"
           bash scripts/gradle_retry.sh :app:assembleRelease
           sdk="$ANDROID_HOME/build-tools/35.0.0"
-          "$sdk/apksigner" sign --ks "$ks" --ks-key-alias hydra --ks-pass env:PASSWORD --key-pass env:PASSWORD --out HYDRA-v0.29.apk app/build/outputs/apk/release/app-release-unsigned.apk
-          "$sdk/apksigner" verify --verbose --print-certs HYDRA-v0.29.apk > "$RUNNER_TEMP/hydra-certs.txt"
+          "$sdk/apksigner" sign --ks "$ks" --ks-key-alias hydra --ks-pass env:PASSWORD --key-pass env:PASSWORD --out HYDRA-v0.30.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          "$sdk/apksigner" verify --verbose --print-certs HYDRA-v0.30.apk > "$RUNNER_TEMP/hydra-certs.txt"
           actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/hydra-certs.txt")
           expected=$(printf '%s' "$FINGERPRINT" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
           test -n "$actual" && test "$actual" = "$expected"
-          "$sdk/aapt" dump xmltree HYDRA-v0.29.apk AndroidManifest.xml > "$RUNNER_TEMP/hydra-release-manifest.txt"
+          "$sdk/aapt" dump xmltree HYDRA-v0.30.apk AndroidManifest.xml > "$RUNNER_TEMP/hydra-release-manifest.txt"
           if grep -E "BIND_NOTIFICATION_LISTENER_SERVICE|NotificationListenerService|HydraNotificationAccess|BIND_ACCESSIBILITY_SERVICE|SmartTouchService" "$RUNNER_TEMP/hydra-release-manifest.txt"; then exit 1; fi
           echo "Stable signing certificate verified."
       - uses: actions/upload-artifact@v4
         if: steps.signing.outputs.ready == 'true'
         with:
-          name: HYDRA-APK-v0.29
-          path: HYDRA-v0.29.apk
+          name: HYDRA-APK-v0.30
+          path: HYDRA-v0.30.apk
           if-no-files-found: error
       - name: Prepare temporary debug test APK
         if: steps.signing.outputs.ready == 'false'
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk HYDRA-v0.29-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose HYDRA-v0.29-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk HYDRA-v0.30-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose HYDRA-v0.30-debug.apk
       - uses: actions/upload-artifact@v4
         if: steps.signing.outputs.ready == 'false'
         with:
-          name: HYDRA-TEST-ONLY-v0.29-debug
-          path: HYDRA-v0.29-debug.apk
+          name: HYDRA-TEST-ONLY-v0.30-debug
+          path: HYDRA-v0.30-debug.apk
           if-no-files-found: error
   # Review aid for development branches: publish screen renders to a throwaway branch.
   # Runs separately so the signing job keeps read-only repository permissions.

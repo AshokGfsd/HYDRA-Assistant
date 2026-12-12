@@ -60,4 +60,17 @@ class CommandParserTest {
         val body = listOf("hey hydra ", "hey assistant ").fold(phrase) { t, w -> t.removePrefix(w) }
         return ShizukuTouchPolicy.plan(body) != null
     }
+    @Test fun flexibleMediaCommands(){
+        for(t in listOf("play next video","hey hydra play the next video","next video please","skip this song","adutha video podu","அடுத்த பாட்டு போடு","Next one."))
+            assertEquals(t,Heard.Query("media_next"),CommandParser.parse(t,true))
+        assertEquals(Heard.Query("media_previous"),CommandParser.parse("play the previous video",true))
+        assertEquals(Heard.Query("media_pause"),CommandParser.parse("pause the video",true))
+        for(t in listOf("song niruthu","video pause pannu","பாட்டை நிறுத்து"))assertEquals(t,Heard.Query("media_pause"),CommandParser.parse(t,true))
+        assertNull(MediaIntent.match("song"))
+        assertEquals(Heard.Query("media_resume"),CommandParser.parse("resume the song",true))
+        assertEquals(Heard.Stop,CommandParser.parse("stop hydra",true))
+        assertNull(MediaIntent.match("play rathinamo song"))
+        assertNull(MediaIntent.match("what is the next step"))
+    }
 }
+
