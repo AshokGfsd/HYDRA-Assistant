@@ -52,8 +52,9 @@ object CommandParser {
         }
         addAll(toList().filter { it.startsWith("hey assistant ") }.map { it.replaceFirst("hey assistant", "hey hydra") })
     }.distinct()
-    /** Calculator key taps the focused decoder must be able to hear; the touch policy still validates them. */
-    private val touchPhrases: List<String> = listOf("click", "tap", "press").flatMap { verb -> ShizukuTouchPolicy.spokenKeys.keys.map { "$verb $it" } }
+    /** Calculator keys and YouTube buttons the focused decoder must be able to hear; the touch policy still validates them. */
+    private val touchPhrases: List<String> = listOf("click", "tap", "press").flatMap { verb -> ShizukuTouchPolicy.spokenKeys.keys.map { "$verb $it" } } +
+        listOf("click", "tap").flatMap { verb -> ShizukuTouchPolicy.youtubeSpoken.map { "$verb $it" } }
     private val wakeWords = listOf("hey hydra", "hey assistant", "hey high draw", "hey hydro")
     fun shortWakePhrases(): List<String> = wakeWords + "[unk]"
     fun isExactWake(input: String): Boolean = normalize(input) in wakeWords

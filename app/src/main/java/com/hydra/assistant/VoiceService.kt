@@ -23,7 +23,7 @@ class VoiceService : Service(), RecognitionListener {
     companion object {
         fun wakeEnabled(context: Context) = context.getSharedPreferences("hydra", 0).getBoolean("wake_enabled", false)
         fun setWakeEnabled(context: Context, enabled: Boolean) { context.getSharedPreferences("hydra", 0).edit().putBoolean("wake_enabled", enabled).apply() }
-        fun stopAll(context: Context) { setWakeEnabled(context, false); context.stopService(Intent(context, VoiceService::class.java)); AiRouter.resetConversation(); ScreenReader.cancel(); HydraSession.dismiss(); State.status("HYDRA stopped") }
+        fun stopAll(context: Context) { setWakeEnabled(context, false); context.stopService(Intent(context, VoiceService::class.java)); AiRouter.resetConversation(); ScreenReader.cancel(); ShizukuTouch.cancel(); HydraSession.dismiss(); State.status("HYDRA stopped") }
     }
     private val conversation=ConversationWindow()
     private var followJob:Job?=null
@@ -191,7 +191,7 @@ class VoiceService : Service(), RecognitionListener {
     private var dead = false
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == "STOP") { AiRouter.resetConversation(); ScreenReader.cancel(); setWakeEnabled(this, false); State.status("HYDRA stopped"); HydraSession.dismiss(); stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == "STOP") { AiRouter.resetConversation(); ScreenReader.cancel(); ShizukuTouch.cancel(); setWakeEnabled(this, false); State.status("HYDRA stopped"); HydraSession.dismiss(); stopSelf(); return START_NOT_STICKY }
         if (started && intent?.action == "MANUAL") {
             if (!busy && model!=null && unlocked() && interactive()) {
                 cancelNative();cancelPendingIdle()
@@ -328,7 +328,7 @@ class VoiceService : Service(), RecognitionListener {
                 is Heard.Native -> NativeActions.run(this,parsed.action)
                 is Heard.Execute -> Executor.run(this,parsed.command)
                 Heard.Wake -> "I am listening. Ask your next command."
-                Heard.Stop -> { setWakeEnabled(this,false); AiRouter.clear(); stopSelf(); "HYDRA stopped." }
+                Heard.Stop -> { setWakeEnabled(this,false); AiRouter.clear(); ShizukuTouch.cancel(); stopSelf(); "HYDRA stopped." }
                 else -> AiRouter.ask(this,text)
             }
         }
@@ -363,7 +363,7 @@ class VoiceService : Service(), RecognitionListener {
             Heard.Ignore -> Unit // Never keep unrelated conversation.
             Heard.Wake -> { if(!recording){endWindow();returnToWake()}else arm(true) }
             Heard.Invalid -> { if (armed || text.startsWith("hey hydra ") || text.startsWith("hey assistant ") || text.startsWith("hey high draw ") || text.startsWith("hey hydro ")) execute(text) { AiRouter.ask(this, text.removePrefix("hey hydra ").removePrefix("hey assistant ").removePrefix("hey high draw ").removePrefix("hey hydro ")) } else State.status("Command not recognized · say Hey Hydra again") }
-            Heard.Stop -> { setWakeEnabled(this, false); State.status("HYDRA stopped"); HydraSession.dismiss(); stopSelf() }
+            Heard.Stop -> { setWakeEnabled(this, false); ShizukuTouch.cancel(); State.status("HYDRA stopped"); HydraSession.dismiss(); stopSelf() }
             is Heard.Query -> execute(text) { AiRouter.query(this@VoiceService, heard.kind) }
             is Heard.Native -> execute(text) { NativeActions.run(this@VoiceService, heard.action) }
             is Heard.Execute -> execute(text) { Executor.run(this@VoiceService, heard.command) }

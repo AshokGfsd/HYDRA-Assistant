@@ -18,7 +18,7 @@ object AiRouter {
     fun clearContext(){recentContext="";contextTime=0}
     fun resetConversation(){executionJob?.cancel();clear();clearContext()}
     suspend fun query(context:Context,kind:String):String=when(kind){
-        "cancel action"->{executionJob?.cancel();clear();"Cancelled. Check the execution report for any action already dispatched."}
+        "cancel action"->{executionJob?.cancel();ShizukuTouch.cancel();clear();"Cancelled. Check the execution report for any action already dispatched."}
         "confirm action"->{
             val plan=pending?.takeIf{SystemClock.elapsedRealtime()<expires}
             clear()
@@ -57,13 +57,14 @@ object AiRouter {
     suspend fun ask(context:Context,text:String):String{
         if(executing)return "An approved plan is running. Wait or stop HYDRA."
         clear()
-        SmartTouchPolicy.parse(text)?.let{request->
-            val calculatorKey=request.kind==SmartTouchPolicy.Kind.CLICK&&ShizukuTouchPolicy.key(request.target)!=null
+        val touchPlan=ShizukuTouchPolicy.plan(text)
+        val touchRequest=SmartTouchPolicy.parse(text)
+        if(touchPlan!=null||touchRequest!=null){
             val smartTouch=SmartTouchService.included(context)
             return when{
-                calculatorKey&&(ShizukuTouch.ready()||!smartTouch)->ShizukuTouch.request(context,request)
-                smartTouch->SmartTouchService.perform(context,request)
-                else->"This build only supports Calculator key taps through Shizuku, for example: click seven. Scrolling, typing and other apps are not supported yet."
+                touchPlan!=null&&(ShizukuTouch.ready()||!smartTouch||touchRequest==null)->ShizukuTouch.request(context,touchPlan)
+                touchRequest!=null&&smartTouch->SmartTouchService.perform(context,touchRequest)
+                else->ShizukuTouchPolicy.UNSUPPORTED
             }
         }
         if(CommandParser.normalize(text) in setOf("scan screen","analyze screen","capture screen","scan my screen","screen scan pannu","screen analyze pannu","திரையை ஸ்கேன் செய்"))return VisionCapture.request(context)

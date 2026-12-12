@@ -234,13 +234,16 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(included){if(included)lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){while(true){connected=SmartTouchService.connected();delay(1000)}}}
         var shizukuStatus by remember{mutableStateOf(ShizukuTouch.status())}
         var permissionMessage by remember{mutableStateOf("")}
+        var checkMessage by remember{mutableStateOf("")}
         LaunchedEffect(Unit){lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){while(true){shizukuStatus=ShizukuTouch.status();delay(1000)}}}
-        Text("Shizuku touch · pilot",style=MaterialTheme.typography.titleMedium)
+        Text("Shizuku touch",style=MaterialTheme.typography.titleMedium)
         Text(shizukuStatus,style=MaterialTheme.typography.bodyMedium)
-        Text("Install Shizuku and start it with wireless debugging. Authorize HYDRA here. Only explicitly confirmed Calculator key clicks are supported in this pilot. No arbitrary coordinates, background gestures or shell commands.",style=MaterialTheme.typography.bodySmall)
+        Text("Install Shizuku and start it with wireless debugging. Authorize HYDRA here. HYDRA can tap Calculator keys (up to 12 per request, checking the display after every tap) and the YouTube Search, Play, Pause, Next video and Previous video buttons. Every request is confirmed on screen first. No arbitrary coordinates, typing, background gestures or shell commands.",style=MaterialTheme.typography.bodySmall)
         OutlinedButton(onClick={permissionMessage=ShizukuTouch.requestPermission()},modifier=Modifier.fillMaxWidth()){Text("Authorize Shizuku")}
         if(permissionMessage.isNotBlank())Text(permissionMessage,style=MaterialTheme.typography.bodySmall)
-        Text("Try: Open Calculator yourself, invoke HYDRA, say Click 7, and confirm on screen.",style=MaterialTheme.typography.bodySmall)
+        OutlinedButton(onClick={checkMessage="Switch to Calculator or YouTube now. Checking for 10 seconds…";ShizukuTouch.check(this@MainActivity){checkMessage=it}},modifier=Modifier.fillMaxWidth()){Text("Check touch setup")}
+        if(checkMessage.isNotBlank())Text(checkMessage,style=MaterialTheme.typography.bodySmall)
+        Text("Try: open Calculator, invoke HYDRA, say \"press 7 plus 8 equals\" and confirm on screen. In YouTube: \"click Search\" or \"tap Pause\". Stop HYDRA or leaving the app stops a sequence.",style=MaterialTheme.typography.bodySmall)
         HorizontalDivider()
         Text("Smart Touch",style=MaterialTheme.typography.titleMedium)
         if(!included){

@@ -55,10 +55,9 @@ class CommandParserTest {
     @Test fun rejectUnknown() { assertEquals(Heard.Invalid, CommandParser.parse("Hey Assistant activate code b and code d")) }
     @Test fun rejectUnlock() { assertEquals(Heard.Invalid, CommandParser.parse("Hey Assistant deactivate code a")) }
     @Test fun lockLast() { assertEquals(Heard.Execute(Command(listOf(Code.B, Code.C, Code.A), true)), CommandParser.parse("Hey Assistant activate code A and C and B")) }
-    /** Touch phrases are routed to AiRouter, which hands them to the Shizuku calculator policy. */
+    /** Touch phrases are routed to AiRouter, which hands them to the Shizuku touch policy. */
     private fun isCalculatorTouch(phrase: String): Boolean {
         val body = listOf("hey hydra ", "hey assistant ").fold(phrase) { t, w -> t.removePrefix(w) }
-        val request = SmartTouchPolicy.parse(body) ?: return false
-        return request.kind == SmartTouchPolicy.Kind.CLICK && ShizukuTouchPolicy.key(request.target) != null
+        return ShizukuTouchPolicy.plan(body) != null
     }
 }

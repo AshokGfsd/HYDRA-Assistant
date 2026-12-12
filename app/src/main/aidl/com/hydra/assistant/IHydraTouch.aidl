@@ -1,5 +1,8 @@
 package com.hydra.assistant;
 interface IHydraTouch {
-    String clickCalculator(String key) = 0;
+    String[] pressCalculatorKeys(in String[] keys) = 1;
+    String[] tapYouTubeControl(String label) = 2;
+    String inspect() = 3;
+    void cancel() = 4;
     void destroy() = 16777114;
 }
