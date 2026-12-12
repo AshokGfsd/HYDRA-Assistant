@@ -79,6 +79,8 @@ object ActionRegistry {
     val tools:Set<String> get()=specs.keys
     val screenTools=setOf("screen_tap","screen_scroll","screen_type","screen_back","screen_home","play_result")
     fun spec(tool:String)=specs[tool]
+    /** Short display name for reports, e.g. "YouTube search". */
+    fun title(tool:String)=tool.replace('_',' ').replaceFirstChar{it.uppercase()}.replace("Youtube","YouTube").replace("Sms","SMS").replace("Whatsapp","WhatsApp")
     fun label(step:AgentStep)=specs[step.tool]?.label?.invoke(step)?:"Unsupported action"
     /** Plans made only of read-only or reversible steps run straight away; anything else is reviewed first. */
     fun needsReview(steps:List<AgentStep>)=steps.any{(specs[it.tool]?.risk?:Risk.SENSITIVE)==Risk.SENSITIVE}

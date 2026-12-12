@@ -95,7 +95,7 @@ enum class HydraTab(val title:String,val icon:Int){HOME("Home",R.drawable.nav_co
         ){insets->
             Box(Modifier.fillMaxSize().padding(insets).background(Brush.verticalGradient(listOf(c.deep.copy(alpha=.18f),c.background,c.background)))){
                 key(tab){
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=20.dp).padding(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(Space.l)){
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=20.dp).padding(top=Space.xs,bottom=28.dp),verticalArrangement=Arrangement.spacedBy(Space.l)){
                         when(tab){
                             HydraTab.HOME->HomeScreen(state,appearance,snapshot,ui){tab=it}
                             HydraTab.AGENT->AgentScreen(state,snapshot,ui)
@@ -118,7 +118,7 @@ enum class HydraTab(val title:String,val icon:Int){HOME("Home",R.drawable.nav_co
         Spacer(Modifier.width(Space.m))
         Column(Modifier.weight(1f)){
             Text("HYDRA",style=MaterialTheme.typography.titleMedium.copy(letterSpacing=4.sp))
-            Overline("v${ui.versionName}")
+            Text("v${ui.versionName}",style=MaterialTheme.typography.labelSmall.copy(letterSpacing=1.sp),color=c.muted)
         }
         StatusPill(AgentStatus.assistant(state))
         Spacer(Modifier.width(Space.s))
@@ -158,7 +158,8 @@ enum class HydraTab(val title:String,val icon:Int){HOME("Home",R.drawable.nav_co
     Panel(highlight=if(status.tone==Tone.ACTIVE)c.accent else null){
         Core(state,appearance,ui)
         Column(Modifier.fillMaxWidth().semantics{liveRegion=LiveRegionMode.Polite},horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
-            Overline(if(state.ready)"Microphone ready" else if(state.suspended)"Microphone paused" else if(state.listening)"Starting voice" else "Wake word off",color=c.tone(status.tone))
+            Overline(if(state.ready)"Microphone ready" else if(state.suspended)"Microphone paused" else if(state.listening)"Starting voice" else "Wake word off",
+                color=c.tone(if(state.ready)Tone.SUCCESS else if(state.listening)Tone.ACTIVE else Tone.IDLE))
             Text(status.label,style=MaterialTheme.typography.headlineSmall,textAlign=TextAlign.Center)
             val detail=state.status.takeIf{it.isNotBlank()&&it!=status.label}?:status.detail
             if(detail.isNotBlank())Text(detail,style=MaterialTheme.typography.bodyMedium,color=c.muted,textAlign=TextAlign.Center,maxLines=3)
@@ -219,7 +220,7 @@ enum class HydraTab(val title:String,val icon:Int){HOME("Home",R.drawable.nav_co
             val report=state.execution
             val done=report.receipts.count{it.outcome !in setOf(Outcome.READY,Outcome.RUNNING)}
             if(report.receipts.isNotEmpty())LinearProgressIndicator(progress={done.toFloat()/report.receipts.size},modifier=Modifier.fillMaxWidth(),color=c.tone(task.tone),trackColor=c.line)
-            report.receipts.forEach{r->StepRow(r.index,r.tool.replace('_',' ').replaceFirstChar{it.uppercase()},r.outcome.title+if(r.attempts>1)" · ${r.attempts} attempts" else "",AgentStatus.tone(r.outcome))}
+            report.receipts.forEach{r->StepRow(r.index,ActionRegistry.title(r.tool),r.outcome.title+if(r.attempts>1)" · ${r.attempts} attempts" else "",AgentStatus.tone(r.outcome))}
             if(report.active)DangerAction("Stop task",ui::stopAll)
             else if(report.summary.isNotBlank())Note(report.summary)
         }
@@ -248,7 +249,7 @@ enum class HydraTab(val title:String,val icon:Int){HOME("Home",R.drawable.nav_co
     Panel(overline="Execution report"){
         if(report.receipts.isEmpty())Note("No task has run yet.")
         else{
-            report.receipts.forEach{r->StepRow(r.index,r.tool.replace('_',' ').replaceFirstChar{it.uppercase()},r.outcome.title,AgentStatus.tone(r.outcome))}
+            report.receipts.forEach{r->StepRow(r.index,ActionRegistry.title(r.tool),r.outcome.title,AgentStatus.tone(r.outcome))}
             SecondaryAction("Clear report",ui::clearReport,enabled=!report.active)
         }
     }
@@ -474,8 +475,7 @@ enum class HydraTab(val title:String,val icon:Int){HOME("Home",R.drawable.nav_co
             }
         }
         Row(verticalAlignment=Alignment.CenterVertically){
-            Note("Tap the core on Home to try colours without saving.",c.muted)
-            Spacer(Modifier.weight(1f))
+            Box(Modifier.weight(1f)){Note("Tap the core on Home to try colours without saving.",c.muted)}
             TextButton(onClick=ui::resetColor,modifier=Modifier.heightIn(min=48.dp)){Text("Reset")}
         }
         Hairline()

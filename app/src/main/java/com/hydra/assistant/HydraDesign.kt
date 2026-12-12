@@ -119,11 +119,11 @@ private fun hydraType()=Typography(
     Button(onClick=onClick,enabled=enabled,modifier=modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(16.dp)){Text(text,style=MaterialTheme.typography.labelLarge)}
 }
 @Composable fun SecondaryAction(text:String,onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true){
-    OutlinedButton(onClick=onClick,enabled=enabled,modifier=modifier.fillMaxWidth().heightIn(min=48.dp),shape=RoundedCornerShape(16.dp),
+    OutlinedButton(onClick=onClick,enabled=enabled,modifier=modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(16.dp),
         border=BorderStroke(1.dp,LocalHydra.current.line.copy(alpha=.24f))){Text(text,style=MaterialTheme.typography.labelLarge,color=LocalHydra.current.ink)}
 }
 @Composable fun DangerAction(text:String,onClick:()->Unit,modifier:Modifier=Modifier){
-    OutlinedButton(onClick=onClick,modifier=modifier.fillMaxWidth().heightIn(min=48.dp),shape=RoundedCornerShape(16.dp),
+    OutlinedButton(onClick=onClick,modifier=modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(16.dp),
         border=BorderStroke(1.dp,LocalHydra.current.danger.copy(alpha=.45f))){Text(text,style=MaterialTheme.typography.labelLarge,color=LocalHydra.current.danger)}
 }
 

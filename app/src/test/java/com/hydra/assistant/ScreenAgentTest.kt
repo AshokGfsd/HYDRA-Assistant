@@ -111,6 +111,7 @@ class ScreenAgentTest {
         assertNotNull(AgentPolicy.validate(listOf(AgentStep("dial","Arun"),AgentStep("screen_back"))))
         assertFalse(ActionRegistry.needsReview(listOf(AgentStep("volume_up"),AgentStep("open_app","YouTube"))))
         assertTrue(ActionRegistry.needsReview(listOf(AgentStep("open_app","YouTube"),AgentStep("screen_tap","Search"))))
+        assertEquals("YouTube search",ActionRegistry.title("youtube_search"))
         for(tool in ActionRegistry.tools)assertNotEquals("Unsupported action",ActionRegistry.label(AgentStep(tool,"x","y")))
     }
 }
