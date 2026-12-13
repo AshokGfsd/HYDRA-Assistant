@@ -1,6 +1,7 @@
 """Private HYDRA gateway. No shell, no Android execution, no request logging."""
 import os, json, hmac, time, threading, urllib.request, base64, binascii, re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import tts
 
 MODEL = os.getenv("HYDRA_MODEL", "qwen3.5:2b")
 TOKEN = os.environ.get("HYDRA_TOKEN", "")
@@ -237,14 +238,15 @@ class Handler(BaseHTTPRequestHandler):
                 models=json.loads(r.read(262144)).get("models",[])
             if not any(x.get("name")==MODEL or x.get("model")==MODEL for x in models):
                 return self.send_json(503,{"error":"configured model not installed"})
-            return self.send_json(200,{"model":MODEL,"speech":bool(SPEECH),"vision_enabled":VISION_ENABLED,"chess_enabled":CHESS_ENABLED})
+            return self.send_json(200,{"model":MODEL,"speech":bool(SPEECH),"vision_enabled":VISION_ENABLED,"chess_enabled":CHESS_ENABLED,"tts":tts.TTS_ENABLED})
         except Exception: return self.send_json(503,{"error":"ollama unavailable"})
     def do_POST(self):
         if not self.auth(): return self.send_json(401,{"error":"unauthorized"})
-        if self.path not in ("/v1/intent","/v1/transcribe","/v1/plan","/v1/vision","/v1/chess","/v1/route"): return self.send_json(404,{"error":"not found"})
+        if self.path not in ("/v1/intent","/v1/transcribe","/v1/plan","/v1/vision","/v1/chess","/v1/route","/v1/tts"): return self.send_json(404,{"error":"not found"})
+        if self.path=="/v1/tts" and not tts.TTS_ENABLED: return self.send_json(503,{"error":"tts disabled"})
         try: size=int(self.headers.get("Content-Length","0"))
         except ValueError: return self.send_json(400,{"error":"invalid length"})
-        max_size=1400000 if self.path=="/v1/vision" else (8192 if self.path in ("/v1/intent","/v1/plan","/v1/chess","/v1/route") else 256000)
+        max_size=1400000 if self.path=="/v1/vision" else (8192 if self.path in ("/v1/intent","/v1/plan","/v1/chess","/v1/route","/v1/tts") else 256000)
         if self.path=="/v1/chess" and not CHESS_ENABLED:return self.send_json(503,{"error":"chess disabled"})
         if self.path=="/v1/vision" and not VISION_ENABLED:return self.send_json(503,{"error":"vision disabled"})
         if not 0<size<=max_size: return self.send_json(413,{"error":"invalid size"})
@@ -252,6 +254,14 @@ class Handler(BaseHTTPRequestHandler):
         if len(raw)!=size: return self.send_json(400,{"error":"incomplete body"})
         if not LOCK.acquire(blocking=False): return self.send_json(429,{"error":"busy"})
         try:
+            if self.path=="/v1/tts":
+                obj=json.loads(raw)
+                text,lang=obj.get("text"),obj.get("language")
+                if not isinstance(text,str) or not 0<len(text.strip())<=tts.TTS_MAX_CHARS or lang not in (None,"ta","en"): return self.send_json(400,{"error":"invalid tts request"})
+                audio=tts.speak(text,lang)
+                self.send_response(200); self.send_header("Content-Type","audio/wav")
+                self.send_header("Cache-Control","no-store"); self.send_header("Content-Length",str(len(audio))); self.end_headers(); self.wfile.write(audio)
+                return
             if self.path=="/v1/chess":
                 from chess_practice import practice
                 result=practice(json.loads(raw))

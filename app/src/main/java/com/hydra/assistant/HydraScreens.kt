@@ -67,6 +67,8 @@ interface HydraUi {
     fun loadVocabulary():List<String>;fun saveVocabulary(words:List<String>)
     fun screenInspection():Boolean;fun setScreenInspection(on:Boolean)
     fun screenOffVoice():Boolean;fun setScreenOffVoice(on:Boolean)
+    /** "native" (Android TTS, default) or "neural" (gateway /v1/tts). Defaults keep test fakes compiling. */
+    fun ttsEngine():String="native";fun setTtsEngine(value:String){}
     fun toggleAdmin()
     fun setAppearance(p:StudioPreferences);fun chooseInitialColor(p:CorePalette);fun resetColor();fun cycleColor()
 }
@@ -345,6 +347,10 @@ enum class HydraTab(val title:String,val icon:Int){HOME("Home",R.drawable.nav_co
     Panel(title="Spoken replies",overline="Output"){
         SettingSwitch("Speak replies","Uses your phone's media volume",appearance.voice,{ui.setAppearance(appearance.copy(voice=it))})
         KeyValue("Media volume","$volume / $max")
+        var engine by remember{mutableStateOf(ui.ttsEngine())}
+        ChoiceRow("Android voice",null,engine=="native",{engine="native";ui.setTtsEngine("native")})
+        ChoiceRow("Neural voice (your gateway)",null,engine=="neural",{engine="neural";ui.setTtsEngine("neural")})
+        Note(if(engine=="neural")"Neural speech comes from your Instabox gateway. HYDRA falls back to Android voice when it is offline, busy or slow." else "Android's built-in voice works offline.")
         Note(state.voiceStatus,if(state.voiceError.isNotBlank())LocalHydra.current.danger else LocalHydra.current.muted)
         if(state.listening)Note("Turn off the wake word before testing to avoid feedback.")
         Row(horizontalArrangement=Arrangement.spacedBy(Space.s)){

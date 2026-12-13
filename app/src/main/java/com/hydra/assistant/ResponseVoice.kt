@@ -29,6 +29,8 @@ class ResponseVoice(private val ctx: Context) {
         return !failure
     }
     private fun enabled()=StudioAppearance.flow.value.voice
+    /** Neural voice is used only when chosen in settings and a valid gateway is saved. Default is Android TTS. */
+    private fun neuralPreferred(ctx:Context):Boolean=ctx.getSharedPreferences("hydra",Context.MODE_PRIVATE).getString("tts_engine","native")=="neural" && AiConfig.load(ctx).valid()
     private fun listener(id:String,done:CompletableDeferred<Boolean>)=object:UtteranceProgressListener(){
         override fun onStart(utteranceId:String?){}
         override fun onDone(utteranceId:String?){if(utteranceId==id)done.complete(true)}
@@ -85,7 +87,9 @@ class ResponseVoice(private val ctx: Context) {
             status("Preparing voice output")
             tts.setOnUtteranceProgressListener(listener(id,done))
             val content=text.take(1000)
-            val synthesized=tts.synthesizeToFile(content,Bundle(),file,id)==TextToSpeech.SUCCESS && withTimeoutOrNull(12000){done.await()}==true && file.length()>44
+            // Neural voice from the gateway when chosen in settings. Any failure falls through to Android TTS.
+            val neural=if(neuralPreferred(ctx)) AiClient.speech(AiConfig.load(ctx),content,language)?.also{withContext(Dispatchers.IO){file.writeBytes(it)}} else null
+            val synthesized=neural!=null || (tts.synthesizeToFile(content,Bundle(),file,id)==TextToSpeech.SUCCESS && withTimeoutOrNull(12000){done.await()}==true && file.length()>44)
             if(focusLost||closed||!enabled())return status("Voice output interrupted",true)
             if(!synthesized){tts.stop();return direct(tts,content)}
             val pcm=withContext(Dispatchers.IO){runCatching{WavData.read(file)}.getOrNull()}

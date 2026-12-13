@@ -148,6 +148,8 @@ class MainActivity : ComponentActivity(), HydraUi {
     override fun saveVocabulary(words: List<String>) = SpeechProfile.save(this, words)
     override fun screenInspection() = prefs.getBoolean("assist_screen", false)
     override fun setScreenInspection(on: Boolean) { prefs.edit().putBoolean("assist_screen", on).apply(); if (!on) ScreenReader.cancel() }
+    override fun ttsEngine() = prefs.getString("tts_engine", "native") ?: "native"
+    override fun setTtsEngine(value: String) { prefs.edit().putString("tts_engine", if (value == "neural") "neural" else "native").apply() }
     override fun screenOffVoice() = prefs.getBoolean("screen_off_voice", false)
     override fun setScreenOffVoice(on: Boolean) { prefs.edit().putBoolean("screen_off_voice", on).apply(); VoiceService.stopAll(this); State.status("Listening stopped · turn on Hey Hydra to apply the power mode") }
     override fun toggleAdmin() {

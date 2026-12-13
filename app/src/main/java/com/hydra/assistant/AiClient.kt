@@ -76,6 +76,28 @@ object AiClient {
             JSONObject(String(bytes, Charsets.UTF_8))
         } finally { conn.disconnect() }
     }
+    /** Neural speech from the gateway's /v1/tts. Returns WAV bytes, or null so the caller falls back to Android TTS. */
+    suspend fun speech(config: AiConfig, text: String, language: String?): ByteArray? = withContext(Dispatchers.IO) {
+        if (!config.valid() || text.isBlank()) return@withContext null
+        val conn = runCatching { URI(config.url + "/v1/tts").toURL().openConnection() as HttpsURLConnection }.getOrNull() ?: return@withContext null
+        try {
+            val body = JSONObject().put("text", text.take(600)).apply { if (language != null) put("language", language) }.toString().toByteArray(Charsets.UTF_8)
+            conn.instanceFollowRedirects = false; conn.connectTimeout = 4000; conn.readTimeout = 30000
+            conn.requestMethod = "POST"; conn.doOutput = true
+            conn.setRequestProperty("Authorization", "Bearer " + config.token)
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("Accept", "audio/wav")
+            conn.setFixedLengthStreamingMode(body.size); conn.outputStream.use { it.write(body) }
+            if (conn.responseCode !in 200..299) return@withContext null
+            conn.inputStream.use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                while (true) { val n = input.read(buf); if (n < 0) break; if (output.size() + n > 8 * 1024 * 1024) return@withContext null; output.write(buf, 0, n) }
+                output.toByteArray().takeIf { it.size > 44 && String(it, 0, 4, Charsets.US_ASCII) == "RIFF" }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null
+        } finally { conn.disconnect() }
+    }
     suspend fun health(config: AiConfig): String {
         val res = request(config, "/v1/health")
         return "Connected · ${res.optString("model", "model")} · multilingual speech ${if (res.optBoolean("speech")) "available" else "off"}"

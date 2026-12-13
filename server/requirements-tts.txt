@@ -1,0 +1,6 @@
+# Optional neural speech for /v1/tts. Install only on the gateway server, and set HYDRA_TTS_ENABLED=1.
+# CPU-only PyTorch: pip install torch --index-url https://download.pytorch.org/whl/cpu
+parler-tts
+transformers>=4.43
+numpy
+sentencepiece
